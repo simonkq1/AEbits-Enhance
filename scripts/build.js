@@ -1,0 +1,35 @@
+import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
+
+const read = path => readFileSync(path, 'utf8');
+const {version} = JSON.parse(read('package.json'));
+const sources = ['search','calculator','drop','main'].map(name =>
+    read('src/' + name + '.js').replace(/^export /gm, '').trim());
+const file = 'dist/aebits-enhance.user.js';
+const userscriptUrl = 'https://raw.githubusercontent.com/simonkq1/AEbits-Enhance/master/' + file;
+const output = `// ==UserScript==
+// @name         AEBits Enhance
+// @namespace    simonkq1.aebits
+// @version      ${version}
+// @description  AEBits 增强工具，分别验证 BO、HB、IB 单一舰种清除 CR、CA 及以下舰种的方案。
+// @description:en Verify single-unit BO, HB or IB drops through Cruiser and Carrier.
+// @author       simonkq1
+// @downloadURL  ${userscriptUrl}
+// @updateURL    ${userscriptUrl}
+// @match        https://aebits.win/*
+// @run-at       document-idle
+// @noframes
+// @grant        none
+// ==/UserScript==
+
+(() => {
+'use strict';
+
+${sources.join('\n\n')}
+})();
+`;
+if (process.argv.includes('--check')) {
+    if (read(file) !== output) throw new Error('Run npm run build');
+} else {
+    mkdirSync('dist',{recursive:true});
+    writeFileSync(file, output);
+}

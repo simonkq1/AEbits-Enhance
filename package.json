@@ -1,0 +1,13 @@
+{
+  "name": "aebits-enhance",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.js",
+    "test": "node --test tests/core.test.js",
+    "check": "node scripts/build.js --check && node --check dist/aebits-enhance.user.js && npm test",
+    "test:browser": "node tests/browser.js"
+  },
+  "devDependencies": { "playwright-core": "1.66.1" }
+}
