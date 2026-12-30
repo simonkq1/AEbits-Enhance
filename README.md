@@ -4,7 +4,7 @@ AEBits 整站使用者腳本。第一個功能 **Drop +** 在 BattleCalc v5 分�
 
 ## 安裝與使用
 
-1. 使用 Tampermonkey 匯入 [dist/aebits-enhance.user.js](./dist/aebits-enhance.user.js)，或把檔案全文貼進新腳本並儲存。重新整理已開啟的 AEBits 分頁。
+1. 安裝 Tampermonkey 後，點選 **[直接安裝 AEBits Enhance](https://raw.githubusercontent.com/simonkq1/AEbits-Enhance/master/dist/aebits-enhance.user.js)**，依提示完成安裝。也可以手動匯入 [dist/aebits-enhance.user.js](./dist/aebits-enhance.user.js)，或把檔案全文貼進新腳本並儲存。安裝後請重新整理已開啟的 AEBits 分頁。
 2. 直接開啟 [中文計算器](https://aebits.win/zh/aeBattleCalc) 或 [英文計算器](https://aebits.win/en/aeBattleCalc)，也可從同站其他工具切入。選擇遊戲版本 5，填入雙方科技、加成與守方兵力。
 3. 在攻方原有 Drop 下方展開 **Drop + CR + CA**。勾選「限制使用现有舰队」時，各機種以當下攻方輸入的完整艘數為上限，空白或零即不可用。預設關閉。
 4. 按搜尋，允許 AEBits 開啟一個同源試算分頁。腳本會在該頁逐組輸入候選，請勿手動編輯試算分頁。完成或取消後分頁會關閉。
