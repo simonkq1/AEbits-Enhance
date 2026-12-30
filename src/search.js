@@ -84,12 +84,12 @@ function initialRows(needs,caps) {
     });
 }
 
-// Verify the local prediction and its neighbour before spending any trials
-// on corrections. A known nonempty target set rules out zero attackers.
+// Verify the local prediction, then one fewer only if it cleared. After a miss,
+// fewer attackers cannot clear, so search upwards at once.
+// A known nonempty target set rules out zero attackers.
 function advance(row,i,record,cap) {
     const count = record.units[i];
     const cleared = record.status === 'clear';
-    if (cleared && count <= row.low) throw new Error('conflict');
     row.probes++;
     if (cleared) row.best = record;
     else row.low = Math.max(row.low,count);
@@ -97,7 +97,7 @@ function advance(row,i,record,cap) {
     row.last = record.units;
     row.current = null;
 
-    if (row.probes === 1 && row.start > 1) {
+    if (cleared && row.probes === 1 && row.start > 1) {
         row.next = row.start - 1;
         return;
     }
@@ -108,7 +108,7 @@ function advance(row,i,record,cap) {
     } else if (high && row.low > 0) {
         row.next = row.low + Math.floor((high-row.low)/2);
     } else {
-        // Both probes agreed: first check the closest untested integer, then
+        // No opposite bound yet: first check the closest untested integer, then
         // widen the interval geometrically until a real opposite bound exists.
         row.next = high ? Math.max(1,high-row.step) : Math.min(cap,row.low+row.step);
         row.step *= 4;

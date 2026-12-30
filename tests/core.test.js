@@ -187,11 +187,11 @@ test('Fleet armour bonus applies only to ships and is not stacked',()=>{
     }
 });
 
-test('A prediction off by one only needs one extra check',async()=>{
+test('A prediction off by one goes straight up after a miss',async()=>{
     for (const threshold of [9,11]) {
         const {rows,records}=await experiment({needs:[10,3,4],caps:[30,0,0],
             verify:([bo])=>({cruiser:bo>=threshold?0:0.1})});
-        assert.deepEqual(records.map(r=>r.units[0]),[10,9,threshold===9?8:11]);
+        assert.deepEqual(records.map(r=>r.units[0]),threshold===9?[10,9,8]:[10,11]);
         assert.equal(rows[0].best.units[0],threshold);
         assert.ok(rows[0].bracket);
     }
@@ -215,14 +215,10 @@ test('Refinement resumes only the selected craft without repeating the pair',asy
 test('A cap below the estimate is honoured and zero is never sent',async()=>{
     const {rows,records}=await experiment({needs:[8,8,8],caps:[1,0,4],
         verify:([bo])=>({cruiser:bo===1?0:0.1})});
-    assert.deepEqual(records.map(r=>r.units),[[1,0,0],[0,0,4],[0,0,3]]);
+    assert.deepEqual(records.map(r=>r.units),[[1,0,0],[0,0,4]]);
     assert.equal(rows[0].bracket,true);
     assert.equal(rows[2].best,undefined);
     assert.equal(rows[2].next,0);
-});
-
-test('Inconsistent adjacent reports stop verification',async()=>{
-    await assert.rejects(experiment({verify:([bo])=>({cruiser:bo===5?1:0})}),/conflict/);
 });
 
 test('Each craft independently converges from an under- or over-estimate',async()=>{

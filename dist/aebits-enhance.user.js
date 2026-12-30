@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AEBits Enhance
 // @namespace    simonkq1.aebits
-// @version      0.1.0
+// @version      0.1.1
 // @description  AEBits 增强工具，分别验证 BO、HB、IB 单一舰种清除 CR、CA 及以下舰种的方案。
 // @description:en Verify single-unit BO, HB or IB drops through Cruiser and Carrier.
 // @author       simonkq1
@@ -102,12 +102,12 @@ function initialRows(needs,caps) {
     });
 }
 
-// Verify the local prediction and its neighbour before spending any trials
-// on corrections. A known nonempty target set rules out zero attackers.
+// Verify the local prediction, then one fewer only if it cleared. After a miss,
+// fewer attackers cannot clear, so search upwards at once.
+// A known nonempty target set rules out zero attackers.
 function advance(row,i,record,cap) {
     const count = record.units[i];
     const cleared = record.status === 'clear';
-    if (cleared && count <= row.low) throw new Error('conflict');
     row.probes++;
     if (cleared) row.best = record;
     else row.low = Math.max(row.low,count);
@@ -115,7 +115,7 @@ function advance(row,i,record,cap) {
     row.last = record.units;
     row.current = null;
 
-    if (row.probes === 1 && row.start > 1) {
+    if (cleared && row.probes === 1 && row.start > 1) {
         row.next = row.start - 1;
         return;
     }
@@ -126,7 +126,7 @@ function advance(row,i,record,cap) {
     } else if (high && row.low > 0) {
         row.next = row.low + Math.floor((high-row.low)/2);
     } else {
-        // Both probes agreed: first check the closest untested integer, then
+        // No opposite bound yet: first check the closest untested integer, then
         // widen the interval geometrically until a real opposite bound exists.
         row.next = high ? Math.max(1,high-row.step) : Math.min(cap,row.low+row.step);
         row.step *= 4;
@@ -352,7 +352,6 @@ const messages = {
     timeout:['Verification timed out.','验证超时。'],
     unknown:['Incomplete result. No ranking for this trial.','战果不完整，本次试算不参与排名。'],
     changed:['Inputs changed. Search again.','输入已变更，请重新搜索。'],
-    conflict:['Inconsistent results. Search again.','相邻数量的战果矛盾，请重新搜索。'],
     mismatch:['Trial settings differ from the original.','试算条件与原始输入不一致。'],
     captcha:['Human verification required. Search stopped.','需要人机验证，已停止搜索。'],
     rate:['Request limit reached. Search stopped.','请求受限，已停止搜索。'],
@@ -566,7 +565,7 @@ function mountDrop(anchor) {
             }
         } catch (error) {
             if (work !== job && job.win) return;
-            if (['changed','conflict'].includes(error.message)) invalidate(error.message);
+            if (error.message === 'changed') invalidate(error.message);
             else info.textContent = msg(error.message);
         } finally {
             if (work === job) {

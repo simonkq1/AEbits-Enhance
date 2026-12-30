@@ -9,7 +9,6 @@ const messages = {
     timeout:['Verification timed out.','验证超时。'],
     unknown:['Incomplete result. No ranking for this trial.','战果不完整，本次试算不参与排名。'],
     changed:['Inputs changed. Search again.','输入已变更，请重新搜索。'],
-    conflict:['Inconsistent results. Search again.','相邻数量的战果矛盾，请重新搜索。'],
     mismatch:['Trial settings differ from the original.','试算条件与原始输入不一致。'],
     captcha:['Human verification required. Search stopped.','需要人机验证，已停止搜索。'],
     rate:['Request limit reached. Search stopped.','请求受限，已停止搜索。'],
@@ -223,7 +222,7 @@ function mountDrop(anchor) {
             }
         } catch (error) {
             if (work !== job && job.win) return;
-            if (['changed','conflict'].includes(error.message)) invalidate(error.message);
+            if (error.message === 'changed') invalidate(error.message);
             else info.textContent = msg(error.message);
         } finally {
             if (work === job) {
