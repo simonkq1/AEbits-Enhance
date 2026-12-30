@@ -6,11 +6,22 @@ export const ships = [
     'leviathan', 'deathStar'
 ];
 export const targets = ships.slice(0, 13);
+// Base [armour, shield]. The page's own cells can be stale or may or may not
+// include the fleet bonus, depending on the order of edits. Never read those.
+export const units = {
+    fighters:[2,0], bombers:[2,0], heavyBombers:[5,0], ionBombers:[5,1], corvette:[5,0],
+    recycler:[2,0], destroyer:[8,0], frigate:[12,0], ionFrigate:[12,1], scoutShip:[2,0],
+    outpostShip:[4,0], cruiser:[24,2], carrier:[24,2], heavyCruiser:[48,4], battleship:[128,12],
+    fleetCarrier:[96,10], dreadnought:[512,20], titan:[2048,30], leviathan:[6600,40], deathStar:[15000,60],
+    barracks:[4,0], laserTurrets:[8,0], missileTurrets:[16,0], plasmaTurrets:[24,0], ionTurrets:[40,2],
+    photonTurrets:[80,6], disruptorTurrets:[320,8], deflectionShields:[640,16],
+    planetaryShield:[2000,20], planetaryRing:[1000,12]
+};
 // Drop + attackers are independent of the full defending fleet and restore data.
 export const craft = [
-    {name:'bombers',      code:'BO', price:10, minPower:5.25, tech:{missiles:1}},
-    {name:'heavyBombers', code:'HB', price:30, minPower:17,   tech:{plasma:14}},
-    {name:'ionBombers',   code:'IB', price:60, minPower:18,   tech:{ion:10, shielding:10}}
+    {name:'bombers',      code:'BO', price:10, power:5,  tech:{missiles:1}},
+    {name:'heavyBombers', code:'HB', price:30, power:10, tech:{plasma:14}},
+    {name:'ionBombers',   code:'IB', price:60, power:12, tech:{ion:10, shielding:10}}
 ];
 export const cost = units => units.reduce((sum, n, i) => sum + n * craft[i].price, 0);
 export const allowed = (units, caps) => units.length === craft.length && units.filter(n => n > 0).length === 1
@@ -24,47 +35,65 @@ export function classify(before, after) {
     return active.some(name => after[name] > 0) ? 'miss' : 'clear';
 }
 
-// Stats are given to hundredths. Keep four decimals through penetration,
-// then round each hit to hundredths, with exact ties going to even.
+// Round to hundredths, with exact ties going to even. The tolerance only absorbs
+// binary noise around a tie; it must not round the value a second time.
 export function roundDamage(raw) {
-    const scaled = Math.round(raw * 10000);
-    const lower = Math.floor(scaled / 100);
-    const remainder = scaled % 100;
-    const up = remainder > 50 || (remainder === 50 && lower % 2 === 1);
-    return (lower + Number(up)) / 100;
+    const scaled = raw * 100;
+    const lower = Math.floor(scaled);
+    const tie = Math.abs(scaled - lower - 0.5) < 1e-7;
+    return (tie ? lower + lower % 2 : Math.round(scaled)) / 100;
 }
 
-// AEBits' v5 armour cells include technology. The defender's fleet bonus is
-// separate and applies to ships only. A Death Star supersedes a Leviathan.
-export function estimate(defense, power) {
+export function unitStats(name, n, {armour,shielding,defense = 0}) {
+    const [a,s] = units[name];
+    return {name, n, shield:s*(1+0.05*shielding),
+        armour:roundDamage(a*(1+0.05*armour)*(ships.includes(name) ? 1 : 1+0.01*defense))};
+}
+export function attackPower({power,tech}, level) {
+    const weapon = Object.keys(tech)[0];
+    return roundDamage(power*(1+0.05*Math.max(level(weapon),tech[weapon]))
+        *(1+0.05*level('commandCenters')+0.01*level('tactical')));
+}
+
+// Replay AEBits' first hit. Fire is shared by raw damage ** 0.85; an exhausted
+// group stops absorbing and the rest is shared again. Shots and survivors are
+// kept to hundredths, with the cost of an exhausted group rounded up.
+export function firstHit(defense, power, i, count) {
     const present = defense.filter(d => d.n > 0);
     const has = name => present.some(d => d.name === name);
     const bonus = has('deathStar') ? 1.10 : has('leviathan') ? 1.05 : 1;
+    const pierce = craft[i].code === 'IB' ? 0.50 : 0.01;
+    const groups = present.map(({name,n,armour,shield}) => {
+        const raw = Math.max(power-shield,0) + pierce*Math.min(power,shield);
+        const each = roundDamage(armour * (ships.includes(name) ? bonus : 1)) / roundDamage(raw);
+        return {name, n, each, weight:raw ** 0.85, full:Math.ceil(n*each*100-1e-7)/100, shots:0};
+    });
+    let live = groups;
+    while (count > 1e-9 && live.length) {
+        const weight = live.reduce((sum,g) => sum+g.weight,0);
+        const share = Math.min(count/weight,...live.map(g => (g.full-g.shots)/g.weight));
+        for (const g of live) g.shots += share*g.weight;
+        count -= share*weight;
+        live = live.filter(g => g.full-g.shots > 1e-9*g.full);
+    }
+    return groups.map(({name,n,each,shots}) =>
+        ({name, n, left:roundDamage(Math.max(0,n-roundDamage(shots)/each))}));
+}
+
+// CR and CA are reported in tenths, so 0.05 left already reads as zero.
+const cleared = hit => hit.every(({name,left}) => !targets.includes(name)
+    || left <= (name === 'cruiser' || name === 'carrier' ? 0.05 : 0));
+
+export function estimate(defense, power) {
     return power.map((p,i) => {
-        const strength = Math.max(p, craft[i].minPower);
-        const pierce = craft[i].code === 'IB' ? 0.50 : 0.01;
-        let fullThreshold = 0;
-        let displayThreshold = 0;
-        const groups = present.map(({name,n,armour,shield}) => {
-            const raw = Math.max(strength-shield,0) + pierce*Math.min(strength,shield);
-            const weight = raw ** 0.85;
-            const shots = armour * (ships.includes(name) ? bonus : 1) / roundDamage(raw);
-            if (name === 'cruiser' || name === 'carrier') {
-                // AEBits still reports 0.1 at exactly 0.055 remaining.
-                displayThreshold = Math.max(displayThreshold,(n-0.055)*shots/weight);
-            } else if (targets.includes(name)) {
-                fullThreshold = Math.max(fullThreshold,n*shots/weight);
-            }
-            return {weight, full:n*shots};
-        });
-        // All defenders share fire; an exhausted group takes no more shots.
-        const threshold = Math.max(fullThreshold,displayThreshold);
-        const total = groups.reduce((sum,g) => sum + Math.min(g.full,threshold*g.weight),0);
-        // Only a binding CR/CA threshold must be strictly exceeded.
-        const epsilon = Math.max(1e-9,8 * Number.EPSILON * total);
-        return displayThreshold >= fullThreshold
-            ? Math.floor(total + epsilon) + 1
-            : Math.ceil(total - epsilon);
+        let low = 0, high = 1;
+        while (!cleared(firstHit(defense,p,i,high))) { low = high; high *= 2; }
+        while (high-low > 1) {
+            const middle = Math.floor((low+high)/2);
+            if (cleared(firstHit(defense,p,i,middle))) high = middle;
+            else low = middle;
+        }
+        return high;
     });
 }
 

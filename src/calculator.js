@@ -102,15 +102,13 @@ function problem(doc) {
         doc.defaultView.getComputedStyle(frame).visibility !== 'hidden')) throw new Error('captcha');
 }
 
-function battleData(doc,base,limited) {
-    const stat = (id,index) => decimal(cell(doc,id,index).textContent);
+function battleData(base,limited) {
     const before = Object.fromEntries(targets.map(name => [name,+base[defendId(name)]]));
     requireState(classify(before,{}) !== 'empty','empty');
-    const defense = defenderUnits.filter(name => +base[defendId(name)] > 0).map(name => ({
-        name,n:+base[defendId(name)],armour:stat(defendId(name),4),shield:stat(defendId(name),5)
-    }));
-    const power = craft.map(({name}) => stat(attackId(name),3));
-    requireState(defense.every(d => d.armour > 0 && d.shield >= 0) && power.every(p => p > 0));
+    const defense = defenderUnits.filter(name => +base[defendId(name)] > 0).map(name =>
+        unitStats(name,+base[defendId(name)],{armour:+base[defendId('armour')],
+            shielding:+base[defendId('shielding')],defense:+base[defendId('defense')]}));
+    const power = craft.map(unit => attackPower(unit,name => +base[attackId(name)]));
     const caps = craft.map(({name}) => limited ? Math.floor(+base[attackId(name)]) : Infinity);
     requireState(caps.some(n => n >= 1),'stock');
     return {before, caps, needs:estimate(defense,power)};

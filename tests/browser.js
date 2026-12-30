@@ -93,7 +93,7 @@ try {
         await click('limit');
         const saved=await snapshot();
         await click('go');
-        assert.deepEqual(await ui.locator('tbody td:nth-child(2)').allTextContents(),['1','1','1']);
+        assert.deepEqual(await ui.locator('tbody td:nth-child(2)').allTextContents(),['3','2','1']);
         await done();
         assert.deepEqual(await ui.locator('tbody td:nth-child(3)').allTextContents(),['2','2','2']);
         assert.deepEqual(await snapshot(),saved);
@@ -133,7 +133,7 @@ try {
     assert.match(await row.innerText(),/范围/);
     const hb=await ui.locator('tbody tr').nth(1).innerText();
     await row.locator('[data-refine="BO"]').click(); await done();
-    assert.equal(await row.locator('td').nth(1).innerText(),'64');
+    assert.equal(await row.locator('td').nth(1).innerText(),'171');
     assert.equal(await row.locator('td').nth(2).innerText(),'28');
     assert.match(await row.innerText(),/已验证临界值/);
     assert.equal(await ui.locator('tbody tr').nth(1).innerText(),hb);

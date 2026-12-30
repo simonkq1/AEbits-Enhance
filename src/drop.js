@@ -176,7 +176,7 @@ function mountDrop(anchor) {
             requireState(!loading(cell(document,attackId('fighters'),2)),'busy');
             if (refining && (!batch?.canRefine || batch.invalid)) return;
             const base = refining ? batch.base : snapshot(document);
-            const data = refining ? batch.data : battleData(document,base,limit.checked);
+            const data = refining ? batch.data : battleData(base,limit.checked);
             if (!refining && batch?.applied && !confirm(t('Use current fleet for a new search and replace the restore point?',
                 '以当前舰队开始新搜索并替换原还原点？'))) return;
             const url = new URL('/'+(zh?'zh':'en')+'/aeBattleCalc?gv=5#aebits-verification',location.origin);
