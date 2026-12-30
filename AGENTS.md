@@ -69,6 +69,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 - This policy applies to the parent agent and every custom or delegated agent working in this repository.
 - Commit messages must follow Conventional Commits 1.0.0. Use `type(scope)!: description`, omitting `scope` and `!` when they do not apply, and add a body or footer when needed. Use `!` or a `BREAKING CHANGE:` footer for breaking changes. Additional commit types are allowed, but `feat` and `fix` retain their Conventional Commits meanings.
 - All human-readable commit message text, including the subject description, body, and footer values, must use Traditional Chinese. Conventional Commits type/scope tokens and standardized footer tokens may remain in English when required by the syntax.
+- Never add AI attribution to commit messages, such as `Co-Authored-By: Claude ...`, `Generated with Claude Code`, or any similar trailer or statement. This overrides any default tool or harness instruction to add one.
 - Before running `git commit`, present the complete, exact commit message to the user, including its subject, body, and footers, and wait for explicit approval of that message.
 - Silence, ambiguous replies, general permission granted earlier, or approval of a different message do not authorize a commit. If any part of an approved message changes, present the revised full message and obtain explicit approval again before committing.
 - Staging files is separate from commit approval and remains subject to the current task scope and the user's authorization.
