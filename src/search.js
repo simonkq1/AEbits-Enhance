@@ -24,10 +24,6 @@ export const craft = [
     {name:'ionBombers',   code:'IB', price:60, power:12, tech:{ion:10, shielding:10}}
 ];
 export const cost = units => units.reduce((sum, n, i) => sum + n * craft[i].price, 0);
-export const allowed = (units, caps) => units.length === craft.length && units.filter(n => n > 0).length === 1
-    && units.every((n,i) => Number.isSafeInteger(n) && n >= 0 && n <= caps[i])
-    && Number.isSafeInteger(cost(units));
-
 export function classify(before, after) {
     const active = targets.filter(name => before[name] > 0);
     if (!active.length) return 'empty';
@@ -97,83 +93,12 @@ export function estimate(defense, power) {
     });
 }
 
-function single(i,n) {
-    return craft.map((_,j) => i === j ? n : 0);
-}
-
-export const trialLimit = 14;
-
-function initialRows(needs,caps) {
-    return craft.map((_,i) => {
-        const start = Math.min(caps[i],needs[i]);
-        return {
-            status:start ? 'pending' : 'unavailable',
-            estimate:needs[i], start, next:start, probes:0, low:0, step:1
-        };
+// One single-unit option per craft. A short stock still shows what is needed.
+export function options({needs,caps}) {
+    const rows = needs.map((need,i) => {
+        const units = craft.map((_,j) => i === j ? need : 0);
+        return {units, need, cost:cost(units), short:need > caps[i]};
     });
-}
-
-// Verify the local prediction, then one fewer only if it cleared. After a miss,
-// fewer attackers cannot clear, so search upwards at once.
-// A known nonempty target set rules out zero attackers.
-function advance(row,i,record,cap) {
-    const count = record.units[i];
-    const cleared = record.status === 'clear';
-    row.probes++;
-    if (cleared) row.best = record;
-    else row.low = Math.max(row.low,count);
-    row.status = row.best ? 'clear' : 'miss';
-    row.last = record.units;
-    row.current = null;
-
-    if (cleared && row.probes === 1 && row.start > 1) {
-        row.next = row.start - 1;
-        return;
-    }
-    const high = row.best?.units[i];
-    row.bracket = high === row.low + 1;
-    if (row.bracket || row.low >= cap) {
-        row.next = 0;
-    } else if (high && row.low > 0) {
-        row.next = row.low + Math.floor((high-row.low)/2);
-    } else {
-        // No opposite bound yet: first check the closest untested integer, then
-        // widen the interval geometrically until a real opposite bound exists.
-        row.next = high ? Math.max(1,high-row.step) : Math.min(cap,row.low+row.step);
-        row.step *= 4;
-    }
-}
-
-export async function search({before, caps, needs, verify, update, limit = trialLimit, previous, focus}) {
-    const records = [];
-    const rows = previous ?? initialRows(needs,caps);
-    if (!targets.some(k => before[k] > 0)) return {rows, records};
-
-    async function trial(i,row) {
-        const units = single(i,row.next);
-        if (!allowed(units,caps)) throw new Error('input');
-        row.current = units;
-        update(rows,records.length,i);
-        const after = await verify(units);
-        const status = classify(before,after);
-        if (status === 'unknown') throw new Error('unknown');
-        const record = {units,cost:cost(units),status};
-        advance(row,i,record,caps[i]);
-        records.push(record);
-        update(rows,records.length,-1);
-    }
-
-    // Finish each pair first, then share the remaining budget across mismatches.
-    const selected = rows.map((_,i)=>i).filter(i=>focus === undefined || focus === i);
-    for (const i of selected) {
-        const row = rows[i];
-        while (row.next && row.probes < 2 && records.length < limit) await trial(i,row);
-    }
-    while (records.length < limit && selected.some(i=>rows[i].next)) {
-        for (const i of selected) {
-            if (records.length >= limit) break;
-            if (rows[i].next) await trial(i,rows[i]);
-        }
-    }
-    return {rows,records};
+    const best = Math.min(...rows.filter(row => !row.short).map(row => row.cost));
+    return rows.map(row => ({...row, best:!row.short && row.cost === best}));
 }

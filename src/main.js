@@ -35,8 +35,7 @@ function startSite(features) {
     else document.addEventListener('DOMContentLoaded',start,{once:true});
 }
 
-if (window.top === window && location.hostname === 'aebits.win' &&
-    location.hash !== '#aebits-verification' && !window.__aebitsEnhance) {
+if (window.top === window && location.hostname === 'aebits.win' && !window.__aebitsEnhance) {
     window.__aebitsEnhance = true;
     startSite([{
         find: doc => doc.getElementById(attackId('fighters')) && doc.getElementById(defendId('carrier'))

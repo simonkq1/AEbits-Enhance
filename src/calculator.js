@@ -114,26 +114,6 @@ function battleData(base,limited) {
     return {before, caps, needs:estimate(defense,power)};
 }
 
-async function readyWindow(win,guard) {
-    const deadline = Date.now()+18000;
-    while (Date.now()<deadline) {
-        guard();
-        requireState(!win.closed,'closed');
-        const doc = win.document;
-        problem(doc);
-        if (doc.readyState === 'complete' && doc.getElementById('battle-until-won')
-            && !loading(cell(doc,attackId('fighters'),2)) && nativeDrop(doc)) {
-            await sleep(300);
-            guard();
-            requireState(version5(doc),'version');
-            snapshot(doc);
-            return doc;
-        }
-        await sleep(100);
-    }
-    throw new Error('timeout');
-}
-
 async function simulate(doc,expected,guard,attackOnly = false) {
     const first = targets.find(name => +expected[defendId(name)] > 0);
     const result = () => cell(doc,defendId(first),2);
@@ -161,7 +141,7 @@ async function simulate(doc,expected,guard,attackOnly = false) {
             for (const name of targets) {
                 if (+expected[defendId(name)] <= 0) continue;
                 const n = remaining(cell(doc,defendId(name),2));
-                requireState(Number.isFinite(n) && n <= +expected[defendId(name)],'unknown');
+                requireState(Number.isFinite(n) && n <= Math.ceil(+expected[defendId(name)]),'unknown');
                 after[name] = n;
             }
             return after;

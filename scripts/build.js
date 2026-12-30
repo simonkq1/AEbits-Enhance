@@ -10,8 +10,8 @@ const output = `// ==UserScript==
 // @name         AEBits Enhance
 // @namespace    simonkq1.aebits
 // @version      ${version}
-// @description  AEBits 增强工具，分别验证 BO、HB、IB 单一舰种清除 CR、CA 及以下舰种的方案。
-// @description:en Verify single-unit BO, HB or IB drops through Cruiser and Carrier.
+// @description  AEBits 增强工具，计算 BO、HB、IB 单一舰种清除 CR、CA 及以下舰种的方案。
+// @description:en Calculate single-unit BO, HB or IB drops through Cruiser and Carrier.
 // @author       simonkq1
 // @downloadURL  ${userscriptUrl}
 // @updateURL    ${userscriptUrl}

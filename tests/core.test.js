@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {craft,allowed,classify,cost,targets,search,trialLimit,estimate,roundDamage} from '../src/search.js';
+import {craft,classify,cost,options,targets,estimate,roundDamage} from '../src/search.js';
 import {load,check} from '../.claude/skills/calibrate-drop/scripts/compare.js';
 
 for (const name of targets) {
@@ -18,48 +18,7 @@ test('Missing data, no targets and v5 costs',()=>{
     assert.equal(classify({carrier:1},{carrier:NaN}),'unknown');
     assert.equal(classify({heavyCruiser:100},{}),'empty');
     assert.equal(cost([20,30,40]),3500);
-    assert.equal(allowed([8000,0,0],[5000,1,0]),false);
-    assert.equal(allowed([8000,0,0],[Infinity,1,0]),true);
-    assert.equal(allowed([1.2,0,0],[5,0,0]),false);
     assert.equal(Math.ceil(estimate([{name:'cruiser',n:1,armour:36,shield:2.2}],[5.25,17,18])[0]),12);
-});
-
-function experiment({needs=[5,3,2],caps=[10,10,10],...overrides}={}) {
-    return search({before:{cruiser:1},caps,needs,update(){},
-        verify: async units => ({cruiser: +((units.reduce((sum,n,i) => sum+n/needs[i],0)) < 1)}),
-        ...overrides});
-}
-test('Singles test both sides of the threshold; every trial is unique',async()=>{
-    const {rows,records} = await experiment();
-    assert.deepEqual(rows.map((r,i)=>r.best.units[i]),[5,3,2]);
-    assert.ok(rows.every(r=>r.bracket));
-    assert.ok(records.length <= trialLimit);
-    assert.equal(new Set(records.map(r=>String(r.units))).size,records.length);
-    assert.equal(rows.length,3);
-    assert.ok(records.every(r => r.units.filter(Boolean).length === 1));
-});
-test('No targets or insufficient stock',async()=>{
-    assert.equal((await experiment({before:{}})).records.length,0);
-    assert.equal((await experiment({caps:[0,0,0]})).records.length,0);
-    const {records,rows}=await experiment({caps:[1,0,0]});
-    assert.equal(records.length,1);
-    assert.ok(rows.slice(1).every(row=>row.status==='unavailable'));
-    assert.equal(rows[0].best,undefined);
-});
-test('Stop on stale or invalid result', async()=>{
-    await assert.rejects(experiment({verify:()=>({})}),/unknown/);
-    let calls=0;
-    await assert.rejects(experiment({verify(){calls++;throw Error('canceled')}}),/canceled/);
-    assert.equal(calls,1);
-});
-test('Reject mixed, empty and over-cap fleets before verification', async()=>{
-    const caps=[20,0,1];
-    assert.equal(allowed([1,1,0],caps),false);
-    assert.equal(allowed([0,0,0],caps),false);
-    const {rows,records}=await experiment({needs:[15,10,8],caps});
-    assert.ok(records.every(r=>allowed(r.units,caps)));
-    assert.equal(rows[0].best.cost,150);
-    assert.ok(rows.filter(r=>r.best).length===1);
 });
 
 function v5Defense() {
@@ -77,22 +36,21 @@ test('Adding one DS to the v5 LE fleet matches all three live thresholds',()=>{
     assert.deepEqual(estimate(defense,[10.75,20,18]),[42557,21444,36395]);
 });
 
-test('Full v5 roster matches the observed BO, HB and IB thresholds in exactly six trials',async()=>{
+test('Full v5 roster matches the observed BO, HB and IB thresholds and costs',()=>{
     const needs=estimate(v5Defense(),[10.75,20,18]);
     assert.deepEqual(needs,[40185,20325,30447]);
-    const before={cruiser:704,carrier:317,fighters:22826};
-    const verify=([bo,hb,ib])=>({
-        cruiser:bo && bo<40185 ? 0.1 : 0,carrier:0,
-        fighters:(hb && hb<20325 || ib && ib<30447) ? 1 : 0
-    });
-    const {rows,records}=await experiment({needs,before,verify,caps:[Infinity,Infinity,Infinity]});
-    assert.deepEqual(records.map(r=>r.units),[
-        [40185,0,0],[40184,0,0],[0,20325,0],[0,20324,0],[0,0,30447],[0,0,30446]
-    ]);
-    assert.ok(rows.every(row=>row.bracket && row.next===0));
-    assert.deepEqual(rows.map(row=>row.best.cost),[401850,609750,1826820]);
-    const limited=await experiment({needs,before,verify,caps:[84378,0,0]});
-    assert.deepEqual(limited.records.map(r=>r.units[0]),[40185,40184]);
+    const rows=options({needs,caps:[Infinity,Infinity,Infinity]});
+    assert.deepEqual(rows.map(r=>r.cost),[401850,609750,1826820]);
+    assert.deepEqual(rows.map(r=>r.best),[true,false,false]);
+    assert.deepEqual(rows[1].units,[0,20325,0]);
+});
+
+test('A short stock keeps the required count but is never the best option',()=>{
+    const rows=options({needs:[10,5,1],caps:[9,5,1]});
+    assert.deepEqual(rows.map(r=>r.short),[true,false,false]);
+    assert.deepEqual(rows.map(r=>r.best),[false,false,true]);
+    assert.equal(rows[0].need,10);
+    assert.ok(options({needs:[10,5,1],caps:[0,0,0]}).every(r=>r.short && !r.best));
 });
 
 test('Per-hit damage rounds to hundredths with ties to even',()=>{
@@ -137,17 +95,12 @@ test('HB and IB per-hit rounding reproduces single-target live losses',()=>{
     ]) assert.equal(roundDamage(raw),lost*armour/shots);
 });
 
-test('Shared CR and CA thresholds match the live first hit for fractional and large fleets',async()=>{
+test('Shared CR and CA thresholds match the live first hit for fractional and large fleets',()=>{
     for (const [n,armour,power,expected] of [
         [1,60,5.25,2269],[1.5,60,5.25,3469],[1000,72,6,2399869],[1,72,5.25,2722]
     ]) {
         const defense=['cruiser','carrier'].map(name=>({name,n,armour,shield:6}));
-        const needs=estimate(defense,[power,20,18]);
-        assert.equal(needs[0],expected);
-        const {records,rows}=await experiment({needs,caps:[Infinity,0,0],before:{cruiser:n,carrier:n},
-            verify:([bo])=>({cruiser:bo<expected?0.1:0,carrier:bo<expected?0.1:0})});
-        assert.deepEqual(records.map(r=>r.units[0]),[expected,expected-1]);
-        assert.ok(rows[0].bracket);
+        assert.equal(estimate(defense,[power,20,18])[0],expected);
     }
 });
 
@@ -188,58 +141,11 @@ test('Fleet armour bonus applies only to ships and is not stacked',()=>{
     }
 });
 
-test('A prediction off by one goes straight up after a miss',async()=>{
-    for (const threshold of [9,11]) {
-        const {rows,records}=await experiment({needs:[10,3,4],caps:[30,0,0],
-            verify:([bo])=>({cruiser:bo>=threshold?0:0.1})});
-        assert.deepEqual(records.map(r=>r.units[0]),threshold===9?[10,9,8]:[10,11]);
-        assert.equal(rows[0].best.units[0],threshold);
-        assert.ok(rows[0].bracket);
-    }
-});
-
-test('Refinement resumes only the selected craft without repeating the pair',async()=>{
-    const options={needs:[160,10,12],caps:[200,30,40],
-        verify:([bo,hb,ib])=>({cruiser:bo>=35 || hb>=10 || ib>=12 ? 0 : 1})};
-    const first=await experiment({...options,limit:6});
-    const prior=structuredClone(first.rows.slice(1));
-    assert.equal(first.rows[0].bracket,false);
-    const next=await experiment({...options,previous:first.rows,focus:0});
-    assert.deepEqual(next.rows.slice(1),prior);
-    assert.equal(next.rows[0].best.units[0],35);
-    assert.ok(next.rows[0].bracket);
-    const all=first.records.concat(next.records);
-    assert.equal(new Set(all.map(r=>r.units.join())).size,all.length);
-    assert.ok(next.records.every(r=>r.units[0]>0));
-});
-
-test('A cap below the estimate is honoured and zero is never sent',async()=>{
-    const {rows,records}=await experiment({needs:[8,8,8],caps:[1,0,4],
-        verify:([bo])=>({cruiser:bo===1?0:0.1})});
-    assert.deepEqual(records.map(r=>r.units),[[1,0,0],[0,0,4]]);
-    assert.equal(rows[0].bracket,true);
-    assert.equal(rows[2].best,undefined);
-    assert.equal(rows[2].next,0);
-});
-
-test('Each craft independently converges from an under- or over-estimate',async()=>{
-    for(const [i,n] of [80,35,42].entries()) {
-        const caps=[0,0,0];
-        caps[i]=200;
-        const {rows,records}=await experiment({caps,needs:[25,160,35],
-            verify:v=>({cruiser:v[i]>=n?0:0.5})});
-        assert.equal(rows[i].best.units[i],n);
-        assert.equal(rows[i].bracket,true);
-        assert.equal(new Set(records.map(r=>r.units.join())).size,records.length);
-    }
-});
-
 test('CR/CA uses bombers only, while FT remains a required target',()=>{
     assert.deepEqual(craft.map(c=>c.code),['BO','HB','IB']);
     assert.deepEqual(craft.map(c=>c.name),['bombers','heavyBombers','ionBombers']);
     assert.deepEqual(craft.map(c=>c.price),[10,30,60]);
     assert.equal(classify({fighters:3,cruiser:1,carrier:1},{fighters:1,cruiser:0,carrier:0}),'miss');
-    assert.equal(allowed([1,0,0,0],[1,0,0,0]),false);
     assert.deepEqual(estimate([{name:'carrier',n:1,armour:90,shield:30}],[10,20,18]),[851,426,10]);
 });
 

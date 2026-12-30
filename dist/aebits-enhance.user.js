@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         AEBits Enhance
 // @namespace    simonkq1.aebits
-// @version      0.1.1
-// @description  AEBits 增强工具，分别验证 BO、HB、IB 单一舰种清除 CR、CA 及以下舰种的方案。
-// @description:en Verify single-unit BO, HB or IB drops through Cruiser and Carrier.
+// @version      0.2.0
+// @description  AEBits 增强工具，计算 BO、HB、IB 单一舰种清除 CR、CA 及以下舰种的方案。
+// @description:en Calculate single-unit BO, HB or IB drops through Cruiser and Carrier.
 // @author       simonkq1
 // @downloadURL  https://raw.githubusercontent.com/simonkq1/AEbits-Enhance/master/dist/aebits-enhance.user.js
 // @updateURL    https://raw.githubusercontent.com/simonkq1/AEbits-Enhance/master/dist/aebits-enhance.user.js
@@ -42,10 +42,6 @@ const craft = [
     {name:'ionBombers',   code:'IB', price:60, power:12, tech:{ion:10, shielding:10}}
 ];
 const cost = units => units.reduce((sum, n, i) => sum + n * craft[i].price, 0);
-const allowed = (units, caps) => units.length === craft.length && units.filter(n => n > 0).length === 1
-    && units.every((n,i) => Number.isSafeInteger(n) && n >= 0 && n <= caps[i])
-    && Number.isSafeInteger(cost(units));
-
 function classify(before, after) {
     const active = targets.filter(name => before[name] > 0);
     if (!active.length) return 'empty';
@@ -115,85 +111,14 @@ function estimate(defense, power) {
     });
 }
 
-function single(i,n) {
-    return craft.map((_,j) => i === j ? n : 0);
-}
-
-const trialLimit = 14;
-
-function initialRows(needs,caps) {
-    return craft.map((_,i) => {
-        const start = Math.min(caps[i],needs[i]);
-        return {
-            status:start ? 'pending' : 'unavailable',
-            estimate:needs[i], start, next:start, probes:0, low:0, step:1
-        };
+// One single-unit option per craft. A short stock still shows what is needed.
+function options({needs,caps}) {
+    const rows = needs.map((need,i) => {
+        const units = craft.map((_,j) => i === j ? need : 0);
+        return {units, need, cost:cost(units), short:need > caps[i]};
     });
-}
-
-// Verify the local prediction, then one fewer only if it cleared. After a miss,
-// fewer attackers cannot clear, so search upwards at once.
-// A known nonempty target set rules out zero attackers.
-function advance(row,i,record,cap) {
-    const count = record.units[i];
-    const cleared = record.status === 'clear';
-    row.probes++;
-    if (cleared) row.best = record;
-    else row.low = Math.max(row.low,count);
-    row.status = row.best ? 'clear' : 'miss';
-    row.last = record.units;
-    row.current = null;
-
-    if (cleared && row.probes === 1 && row.start > 1) {
-        row.next = row.start - 1;
-        return;
-    }
-    const high = row.best?.units[i];
-    row.bracket = high === row.low + 1;
-    if (row.bracket || row.low >= cap) {
-        row.next = 0;
-    } else if (high && row.low > 0) {
-        row.next = row.low + Math.floor((high-row.low)/2);
-    } else {
-        // No opposite bound yet: first check the closest untested integer, then
-        // widen the interval geometrically until a real opposite bound exists.
-        row.next = high ? Math.max(1,high-row.step) : Math.min(cap,row.low+row.step);
-        row.step *= 4;
-    }
-}
-
-async function search({before, caps, needs, verify, update, limit = trialLimit, previous, focus}) {
-    const records = [];
-    const rows = previous ?? initialRows(needs,caps);
-    if (!targets.some(k => before[k] > 0)) return {rows, records};
-
-    async function trial(i,row) {
-        const units = single(i,row.next);
-        if (!allowed(units,caps)) throw new Error('input');
-        row.current = units;
-        update(rows,records.length,i);
-        const after = await verify(units);
-        const status = classify(before,after);
-        if (status === 'unknown') throw new Error('unknown');
-        const record = {units,cost:cost(units),status};
-        advance(row,i,record,caps[i]);
-        records.push(record);
-        update(rows,records.length,-1);
-    }
-
-    // Finish each pair first, then share the remaining budget across mismatches.
-    const selected = rows.map((_,i)=>i).filter(i=>focus === undefined || focus === i);
-    for (const i of selected) {
-        const row = rows[i];
-        while (row.next && row.probes < 2 && records.length < limit) await trial(i,row);
-    }
-    while (records.length < limit && selected.some(i=>rows[i].next)) {
-        for (const i of selected) {
-            if (records.length >= limit) break;
-            if (rows[i].next) await trial(i,rows[i]);
-        }
-    }
-    return {rows,records};
+    const best = Math.min(...rows.filter(row => !row.short).map(row => row.cost));
+    return rows.map(row => ({...row, best:!row.short && row.cost === best}));
 }
 
 const defenses = ['barracks','laserTurrets','missileTurrets','plasmaTurrets','ionTurrets',
@@ -312,26 +237,6 @@ function battleData(base,limited) {
     return {before, caps, needs:estimate(defense,power)};
 }
 
-async function readyWindow(win,guard) {
-    const deadline = Date.now()+18000;
-    while (Date.now()<deadline) {
-        guard();
-        requireState(!win.closed,'closed');
-        const doc = win.document;
-        problem(doc);
-        if (doc.readyState === 'complete' && doc.getElementById('battle-until-won')
-            && !loading(cell(doc,attackId('fighters'),2)) && nativeDrop(doc)) {
-            await sleep(300);
-            guard();
-            requireState(version5(doc),'version');
-            snapshot(doc);
-            return doc;
-        }
-        await sleep(100);
-    }
-    throw new Error('timeout');
-}
-
 async function simulate(doc,expected,guard,attackOnly = false) {
     const first = targets.find(name => +expected[defendId(name)] > 0);
     const result = () => cell(doc,defendId(first),2);
@@ -359,7 +264,7 @@ async function simulate(doc,expected,guard,attackOnly = false) {
             for (const name of targets) {
                 if (+expected[defendId(name)] <= 0) continue;
                 const n = remaining(cell(doc,defendId(name),2));
-                requireState(Number.isFinite(n) && n <= +expected[defendId(name)],'unknown');
+                requireState(Number.isFinite(n) && n <= Math.ceil(+expected[defendId(name)]),'unknown');
                 after[name] = n;
             }
             return after;
@@ -373,21 +278,16 @@ const messages = {
     input:['Check fleet quantities.','请检查舰队数量。'],
     empty:['No targets to clear.','没有需要清除的目标。'],
     stock:['No BO, HB or IB available.','现有舰队中没有可用的 BO、HB 或 IB。'],
+    short:['Current fleet cannot clear all targets.','现有舰队数量不足以清除全部目标。'],
     version:['Select game version 5.','请切换到游戏版本 5。'],
-    blocked:['Allow the verification tab, then try again.','请允许打开验证分页后重试。'],
-    closed:['Verification tab closed.','验证分页已关闭。'],
-    timeout:['Verification timed out.','验证超时。'],
-    unknown:['Incomplete result. No ranking for this trial.','战果不完整，本次试算不参与排名。'],
+    timeout:['Calculator timed out.','计算器响应超时。'],
+    unknown:['Incomplete result. Check the calculator.','战果不完整，请检查计算器。'],
+    failed:['The estimated drop did not clear all targets. Restore your fleet and check the inputs.','公式预估未达标，仍有目标存活。请还原舰队并检查输入。'],
     changed:['Inputs changed. Search again.','输入已变更，请重新搜索。'],
-    mismatch:['Trial settings differ from the original.','试算条件与原始输入不一致。'],
-    captcha:['Human verification required. Search stopped.','需要人机验证，已停止搜索。'],
-    rate:['Request limit reached. Search stopped.','请求受限，已停止搜索。'],
+    mismatch:['Calculator settings differ from the expected values.','计算器设置与预期不一致。'],
+    captcha:['Human verification required.','需要人机验证。'],
+    rate:['Request limit reached.','请求受限。'],
     busy:['Wait for the current calculation.','请等待当前试算完成。'],
-    canceled:['Search canceled.','已取消搜索。'],
-    unavailable:['Unavailable','不可用'],
-    pending:['Unverified','未验证'],
-    miss:['Not cleared','未清除'],
-    clear:['Cleared','已清除'],
     stale:['Report not refreshed. Check the calculator.','战报未更新，请检查计算器。']
 };
 
@@ -429,93 +329,62 @@ function mountDrop(anchor) {
         <div class="row">
             <label><input id="limit" type="checkbox"> ${t('Limit to current fleet','限制使用现有舰队')}</label>
             <button type="button" id="go">${t('Search','搜索')}</button>
-            <button type="button" id="cancel" hidden>${t('Cancel','取消')}</button>
             <button type="button" id="restore" hidden>${t('Restore fleet','还原搜索前舰队')}</button>
         </div>
         <div id="info" role="status" aria-live="polite"></div>
         <div id="results"></div>
-        <small>${t('First hit only · Check the estimate and one fewer in a separate tab.','仅限第一击 · 在独立分页验证预估数量和少一艘的结果。')}</small>
+        <small>${t('First hit only · Calculated locally. Apply checks the result on this page.','仅限第一击 · 本机计算，套用时会在本页核对战果。')}</small>
     </section>`;
     const $ = selector => root.querySelector(selector);
     const toggle = $('#toggle'), panel = $('section'), limit = $('#limit');
-    const go = $('#go'), cancel = $('#cancel'), restore = $('#restore'), info = $('#info');
+    const go = $('#go'), restore = $('#restore'), info = $('#info');
     const results = $('#results');
     const toolbar = anchor.parentElement.parentElement;
     toolbar.after(host);
     const format = n => n.toLocaleString('en-US');
-    let batch, work, disposed = false, applying = false;
+    let batch, disposed = false, applying = false;
     info.textContent = t('Compare single-unit drops: BO, HB or IB.','分别计算 BO、HB、IB 的单一舰种方案。');
     toggle.onclick = () => {
         panel.hidden = !panel.hidden;
         toggle.setAttribute('aria-expanded',String(!panel.hidden));
     };
     function buttons() {
-        go.disabled = applying || !!work;
-        cancel.hidden = !work;
+        go.disabled = applying;
         restore.hidden = !batch?.applied;
-        restore.disabled = applying || !!work;
+        restore.disabled = applying;
         limit.disabled = applying;
     }
-    function closeTrial(job) {
-        if (job?.win && !job.win.closed) job.win.close();
-        if (work === job) work = null;
-    }
     function invalidate(code) {
-        if (work) closeTrial(work);
         if (batch) batch.invalid = true;
         results.replaceChildren();
         info.textContent = msg(code);
         buttons();
     }
-    function render(rows,count,active) {
-        const best = Math.min(...rows.map(row => row.best?.cost ?? Infinity));
+    function render() {
         const table = document.createElement('table');
         const header = table.createTHead().insertRow();
-        for (const title of [t('Drop','方案'),t('Local','本机预估'),t('Count','数量'),t('Cost','造价'),t('Result','战果'),'']) {
+        for (const title of [t('Drop','方案'),t('Count','数量'),t('Cost','造价'),t('Result','战果'),'']) {
             const th = document.createElement('th');
             th.textContent = title;
             header.append(th);
         }
         const body = table.createTBody();
-        rows.forEach((row,i) => {
+        batch.rows.forEach((row,i) => {
             const tr = body.insertRow();
-            const v = row.best?.units || row.current || row.last;
-            tr.insertCell().textContent = craft[i].code;
-            tr.insertCell().textContent = format(row.estimate);
-            tr.insertCell().textContent = v ? format(v[i]) : '—';
-            tr.insertCell().textContent = v ? format(cost(v)) : '—';
-            const status = tr.insertCell();
-            status.textContent = i === active && !row.best ? t('Testing…','验证中…') : msg(row.status);
-
+            for (const text of [craft[i].code,format(row.need),format(row.cost),
+                row.short ? t('Not enough ships','兵力不足') : row.best ? t('Lowest estimated cost','预估最低价')
+                    : t('Estimated clear','预估可清除')]) tr.insertCell().textContent = text;
             const action = tr.insertCell();
-            if (row.best) {
-                if (row.best.cost === best) {
-                    tr.className = 'best';
-                    status.textContent = t('Best verified','已验证最低价');
-                }
-                const detail = document.createElement('small');
-                detail.textContent = row.bracket
-                    ? t('Threshold verified','已验证临界值')
-                    : t('Range: ','范围：') + format(row.low+1) + '–' + format(v[i]);
-                status.append(detail);
-                const button = document.createElement('button');
-                button.type = 'button';
-                button.textContent = t('Apply','套用');
-                button.disabled = !!work || applying;
-                button.onclick = () => apply(row.best.units);
-                action.append(button);
-            }
-            if (!work && !applying && row.next > 0 && batch.canRefine) {
-                const refine = document.createElement('button');
-                refine.type = 'button';
-                refine.dataset.refine = craft[i].code;
-                refine.textContent = t('Refine','精算');
-                refine.onclick = () => runSearch(i);
-                action.append(refine);
-            }
+            if (row.best) tr.className = 'best';
+            if (row.short) return;
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = t('Apply','套用');
+            button.disabled = applying;
+            button.onclick = () => apply(row.units);
+            action.append(button);
         });
         results.replaceChildren(table);
-        if (work) info.textContent = t('Verified trials: ','已验证次数：') + count + ' / ' + trialLimit;
     }
     function checkCurrent() {
         if (!batch || batch.invalid || disposed || applying) return;
@@ -524,7 +393,6 @@ function mountDrop(anchor) {
         } catch { invalidate('layout'); }
     }
     limit.onchange = () => invalidate('changed');
-    cancel.onclick = () => invalidate('canceled');
     // Invalidate synchronously when a user edits, even if the value changes back before the next poll.
     const onEdit = event => {
         if (!applying && batch && !batch.invalid && event.target.matches?.('input[id]') &&
@@ -535,102 +403,48 @@ function mountDrop(anchor) {
     document.addEventListener('input',onEdit,true);
     const timer = setInterval(checkCurrent,400);
 
-    go.onclick = () => runSearch();
-    async function runSearch(focus) {
-        const refining = focus !== undefined;
-        if (work || applying) return;
-        const job = {};
+    go.onclick = () => {
+        if (applying) return;
         try {
             checkCurrent();
             requireState(version5(document),'version');
             requireState(!loading(cell(document,attackId('fighters'),2)),'busy');
-            if (refining && (!batch?.canRefine || batch.invalid)) return;
-            const base = refining ? batch.base : snapshot(document);
-            const data = refining ? batch.data : battleData(base,limit.checked);
-            if (!refining && batch?.applied && !confirm(t('Use current fleet for a new search and replace the restore point?',
+            const base = snapshot(document);
+            const data = battleData(base,limit.checked);
+            if (batch?.applied && !confirm(t('Use current fleet for a new search and replace the restore point?',
                 '以当前舰队开始新搜索并替换原还原点？'))) return;
-            const url = new URL('/'+(zh?'zh':'en')+'/aeBattleCalc?gv=5#aebits-verification',location.origin);
-            job.win = window.open(url.href,'_blank');
-            requireState(job.win,'blocked');
-            work = job;
-            if (!refining) batch = {base,current:base, data, before:data.before, rows:initialRows(data.needs,data.caps)};
-            batch.canRefine = false;
+            batch = {base, current:base, before:data.before, rows:options(data)};
             buttons();
-            render(batch.rows,0,-1);
-            info.textContent = t('Preparing verification…','准备验证中…');
-            const guard = () => {
-                requireState(!disposed && work === job,'canceled');
-                requireState(!job.win.closed,'closed');
-                requireState(version5(document) && sameState(batch.current,snapshot(document)),'changed');
-            };
-            const doc = await readyWindow(job.win,guard);
-            let next = 0;
-            const verify = async units => {
-                await sleep(Math.max(0,next-Date.now()));
-                guard();
-                requireState(doc === job.win.document,'closed');
-                next = Date.now()+1500;
-                const after = await simulate(doc,candidate(base,units),guard);
-                guard();
-                return after;
-            };
-            const update = (rows,count,active) => {
-                guard();
-                batch.rows = rows;
-                render(rows,count,active);
-            };
-            const {rows,records} = await search({
-                ...data,verify,update,focus,previous:batch.rows
-            });
-            guard();
-            batch.canRefine = true;
-            const found = rows.some(row => row.best);
-            const summary = found ? t('Verified drops','已验证达标方案') : t('No verified solution found','本次未找到已验证的方案');
-            info.textContent = summary + ' · ' + records.length + t(' trials this round',' 次试算（本轮）');
-            if (rows.some(row => row.next > 0)) {
-                info.textContent += t('. Refine a row to narrow its range.','。点击精算可继续缩小该舰种的范围。');
-            }
-        } catch (error) {
-            if (work !== job && job.win) return;
-            if (error.message === 'changed') invalidate(error.message);
-            else info.textContent = msg(error.message);
-        } finally {
-            if (work === job) {
-                closeTrial(job);
-                buttons();
-                if (batch.rows.length) {
-                    for (const row of batch.rows) row.current = null;
-                    render(batch.rows,0,-1);
-                }
-            }
-        }
-    }
+            render();
+            info.textContent = batch.rows.some(row => !row.short) ? t('Calculated locally.','本机计算完成。') : msg('short');
+        } catch (error) { invalidate(error.message); }
+    };
 
     async function apply(units) {
         checkCurrent();
-        if (!batch || batch.invalid || work || applying) return;
+        if (!batch || batch.invalid || applying) return;
         applying = true;
         buttons();
-        render(batch.rows,0,-1);
+        render();
         info.textContent = t('Applying…','正在套用…');
         const state = candidate(batch.base,units);
         try {
             requireState(!loading(cell(document,attackId('fighters'),2)),'busy');
             batch.applied = true;
-            const after = await simulate(document,state,() => requireState(!disposed,'canceled'),true);
-            requireState(classify(batch.before,after) === 'clear','mismatch');
+            const after = await simulate(document,state,() => requireState(!disposed),true);
             batch.current = snapshot(document);
+            requireState(classify(batch.before,after) === 'clear','failed');
             info.textContent = t('Applied · All targets cleared on first hit.','已套用 · 第一击已清除全部目标。');
         } catch (err) {
             invalidate(err.message);
         } finally {
             applying = false;
             buttons();
-            if (!batch.invalid) render(batch.rows,0,-1);
+            if (!batch.invalid) render();
         }
     }
     restore.onclick = async () => {
-        if (!batch?.applied || applying || work) return;
+        if (!batch?.applied || applying) return;
         try {
             const current = snapshot(document);
             const original = batch.base;
@@ -659,7 +473,6 @@ function mountDrop(anchor) {
         disposed = true;
         clearInterval(timer);
         document.removeEventListener('input',onEdit,true);
-        closeTrial(work);
         host.remove();
     }};
 }
@@ -701,8 +514,7 @@ function startSite(features) {
     else document.addEventListener('DOMContentLoaded',start,{once:true});
 }
 
-if (window.top === window && location.hostname === 'aebits.win' &&
-    location.hash !== '#aebits-verification' && !window.__aebitsEnhance) {
+if (window.top === window && location.hostname === 'aebits.win' && !window.__aebitsEnhance) {
     window.__aebitsEnhance = true;
     startSite([{
         find: doc => doc.getElementById(attackId('fighters')) && doc.getElementById(defendId('carrier'))

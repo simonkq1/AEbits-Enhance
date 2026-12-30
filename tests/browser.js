@@ -1,167 +1,166 @@
 import {chromium} from 'playwright-core';
 import assert from 'node:assert/strict';
-import {ships} from '../src/search.js';
+import {ships,units} from '../src/search.js';
 
-// Synthetic public controls only. All requests, including the verification tab,
-// are fulfilled by Playwright. No connection to AEBits is needed.
+// Synthetic public controls only. Playwright fulfils every request, so no
+// connection to AEBits is made. Scenarios use separate contexts and run together.
 const tech = ['armour','laser','missiles','plasma','shielding','ion','photon','disruptor','commandCenters','tactical'];
-const defenses = ['barracks','laserTurrets','missileTurrets','plasmaTurrets','ionTurrets',
-    'photonTurrets','disruptorTurrets','deflectionShields','planetaryShield','planetaryRing'];
-function fixture(lang,worker,mode) {
+const defenses = Object.keys(units).filter(name => !ships.includes(name));
+const bombers = ['bombers','heavyBombers','ionBombers'];
+// 1 CR at armour and shielding 20 (48/4) against technology, command and
+// tactical 20: power 22, 44 and 52.8 need 3 BO, 2 HB or 1 IB.
+const needs = [3,2,1];
+function fixture(lang) {
     const input = (id,v='0') => `<input id="${id}" type="number" value="${v}">`;
+    const values = {'attacker-fighters-quantity':500,'attacker-bombers-quantity':500,
+        'attacker-heavyBombers-quantity':1,'attacker-ionBombers-quantity':2,
+        'attacker-cruiser-quantity':337.9,'attacker-scoutShip-quantity':'','defender-cruiser-quantity':1};
     const side = who => {
-        const prefix = n => who+'-'+n+'-quantity';
-        const names = who==='attacker'?ships:[...ships,...defenses];
         const settings = [...tech,...(who==='defender'?['defense']:[])];
-        return settings.map(k=>input(prefix(k),'20')).join('')+input('attacker-level',who==='attacker'?'4':'5')
-            + '<table>'+names.map(n => {
-                const id=prefix(n);
-                const values={'attacker-fighters-quantity':500,'attacker-bombers-quantity':2,
-                    'attacker-heavyBombers-quantity':2,'attacker-ionBombers-quantity':2,
-                    'attacker-cruiser-quantity':337.9,'attacker-scoutShip-quantity':'',
-                    'defender-cruiser-quantity':1};
-                return `<tr><td>${n}</td><td>${input(id,worker?'0':values[id]??0)}</td><td><span>0</span></td><td>10</td><td>10</td><td>0</td></tr>`;
+        return settings.map(k=>input(who+'-'+k+'-quantity','20')).join('')+input('attacker-level','4')
+            + '<table>'+(who==='attacker'?ships:[...ships,...defenses]).map(n => {
+                const id=who+'-'+n+'-quantity';
+                // Deliberately wrong cells: the script must not read them.
+                return `<tr><td>${n}</td><td>${input(id,values[id]??0)}</td><td><span>0</span></td><td>999</td><td>999</td><td>999</td></tr>`;
             }).join('')+'</table>';
     };
     return `<!doctype html><html lang="${lang}"><meta charset="utf-8"><body>
         <div id="app"><button>${lang==='zh'?'游戏版本':'Game Version'}: 5</button>
         ${side('attacker')}${side('defender')}
         ${['base-economy','base-income','base-count','defender-hoursSinceLastPillage'].map(id=>input(id)).join('')}
-        <input id="battle-until-won" type="checkbox" ${worker?'':'checked'}>
-        <input id="repair-fleet" type="checkbox" ${worker?'':'checked'}>
+        <input id="battle-until-won" type="checkbox" checked><input id="repair-fleet" type="checkbox" checked>
         <div><div><button>Drop</button></div></div></div>
         <script>
-        const app=document.querySelector('#app');
-        const original=app.innerHTML;
-        window.leave=()=>{clearTimeout(timeout);history.pushState({},'','/${lang}/rankings');app.replaceChildren()};
+        const app=document.querySelector('#app'), original=app.innerHTML;
+        let timer;
+        window.mode='ok';
+        window.leave=()=>{clearTimeout(timer);history.pushState({},'','/${lang}/rankings');app.replaceChildren()};
         window.backToCalc=()=>{history.pushState({},'','/${lang}/aeBattleCalc');app.innerHTML=original};
-        let timeout;
-        const read=id=>+document.getElementById(id).value;
         addEventListener('input',()=>{
             const td=document.getElementById('defender-cruiser-quantity').closest('tr').cells[2];
             td.innerHTML='<span class="sr-only">Loading</span>';
-            clearTimeout(timeout);
-            timeout=setTimeout(()=>{
-                if ('${mode}'==='captcha') {
-                    const alert=document.createElement('div');
-                    alert.setAttribute('role','alert'); alert.textContent='captcha'; app.append(alert);return;
+            clearTimeout(timer);
+            timer=setTimeout(()=>{
+                if (mode==='timeout') return;
+                if (mode==='captcha' || mode==='rate') {
+                    app.insertAdjacentHTML('beforeend','<div role="alert">'+(mode==='rate'?'429':'captcha')+'</div>');
+                    return;
                 }
-                if ('${mode}'==='rate') {app.insertAdjacentHTML('beforeend','<div role="alert">429</div>');return}
-                if ('${mode}'==='timeout') return;
-                const counts=['fighters','bombers','heavyBombers','ionBombers'].map(n=>read('attacker-'+n+'-quantity'));
-                if (location.hash==='#aebits-verification' && (counts[0]!==0 || counts.filter(Boolean).length!==1)) throw Error('Invalid drop');
-                const total=Math.max(...counts);
-                const threshold=read('defender-cruiser-quantity')===64 ? 28 : 2;
-                const value='${mode}'==='incomplete'?'?':total>=threshold?'0':'0.01';
-                td.innerHTML='<span>'+value+'<span title="Lost">(-1)</span></span>';
+                const clear=${JSON.stringify(bombers)}.some((n,i)=>
+                    +document.getElementById('attacker-'+n+'-quantity').value>=${JSON.stringify(needs)}[i]);
+                td.innerHTML='<span>'+(mode==='incomplete'?'?':clear && mode!=='survivor'?'0':'0.1')+'<span title="Lost">(-1)</span></span>';
             },130);
         });
         </script></body></html>`;
 }
 
 const browser = await chromium.launch({channel:process.env.CHROME_CHANNEL || 'chrome', headless:true});
-try {
+async function scenario(name,lang,run) {
     const ctx=await browser.newContext();
-    let mode='ok';
-    const errors=[];
-    ctx.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));
-    let page;
-    await ctx.route('**/*', async route=>{
-        const request=route.request();
-        const lang=new URL(request.url()).pathname.split('/')[1];
-        if (!request.isNavigationRequest()) return route.abort();
-        const worker=new URL(request.url()).searchParams.get('gv')==='5';
-        await route.fulfill({contentType:'text/html; charset=utf-8',body:fixture(lang,worker,worker?mode:'ok')});
-    });
-    await ctx.addInitScript({path:'dist/aebits-enhance.user.js'});
-    page=await ctx.newPage();
-    page.setDefaultTimeout(22000);
-    const ui=page.locator('#aebits-enhance-drop');
-    const get=id=>ui.locator('#'+id);
-    const click=id=>get(id).click();
-    const done=()=>get('cancel').waitFor({state:'hidden',timeout:36000});
-    const snapshot=()=>page.locator('#app input').evaluateAll(inputs=>inputs.map(el=>[el.id,el.value,el.checked]));
-    for(const lang of ['en','zh']) {
+    try {
+        const errors=[];
+        ctx.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));
+        await ctx.route('**/*',route=>route.request().isNavigationRequest()
+            ? route.fulfill({contentType:'text/html; charset=utf-8',body:fixture(lang)}) : route.abort());
+        await ctx.addInitScript({path:'dist/aebits-enhance.user.js'});
+        const page=await ctx.newPage();
+        page.setDefaultTimeout(22000);
         await page.goto('https://aebits.win/'+lang+'/aeBattleCalc');
+        const ui=page.locator('#aebits-enhance-drop');
         await ui.waitFor();
-        assert.equal(await ui.count(),1);
-        await page.evaluate(()=>window.leave());
-        assert.equal(await ui.count(),0);
-        await page.evaluate(()=>window.backToCalc());
-        await click('toggle');
-        assert.equal(await get('limit').isChecked(),false);
-        await click('limit');
-        const saved=await snapshot();
-        await click('go');
-        assert.deepEqual(await ui.locator('tbody td:nth-child(2)').allTextContents(),['3','2','1']);
-        await done();
-        assert.deepEqual(await ui.locator('tbody td:nth-child(3)').allTextContents(),['2','2','2']);
-        assert.deepEqual(await snapshot(),saved);
-        const actions=ui.locator('td button');
-        assert.deepEqual(await ui.locator('tbody td:first-child').allTextContents(),['BO','HB','IB']);
-        assert.equal(await actions.count(),3,await get('info').innerText());
-        assert.equal(await ui.locator('tr.best td:first-child').innerText(),'BO');
-        for (const [index,name] of ['bombers','heavyBombers','ionBombers'].entries()) {
-            const action=actions.nth(index);
-            await action.click();
-            await get('go').waitFor();
-            await page.waitForFunction(()=>!document.querySelector('#aebits-enhance-drop').shadowRoot.querySelector('#go').disabled);
-            const fleet = await page.locator('#app input[id^=attacker-][id$=-quantity]').evaluateAll(
-                (inputs,names) => names.map(name => +inputs.find(e=>e.id==='attacker-'+name+'-quantity').value),ships);
-            assert.deepEqual(fleet, ships.map(ship=>ship===name ? 2 : 0));
-            assert.equal(await page.locator('#battle-until-won').isChecked(),false);
-        }
-        await click('restore');
-        await get('restore').waitFor({state:'hidden'});
-        assert.deepEqual(await snapshot(),saved);
-        console.log(lang,'SPA navigation, limit, three single-unit rows, apply, switch and restore passed');
-    }
-    for(const name of ['bombers','heavyBombers','ionBombers']) {
-        await page.locator('#attacker-'+name+'-quantity').fill('0');
-    }
-    await page.waitForTimeout(200);
-    const tabs=ctx.pages().length;
+        const get=id=>ui.locator('#'+id);
+        await get('toggle').click();
+        await run({page,ui,get,
+            click:id=>get(id).click(),
+            info:()=>get('info').innerText(),
+            column:n=>ui.locator(`tbody td:nth-child(${n})`).allTextContents(),
+            idle:()=>page.waitForFunction(()=>!document.querySelector('#aebits-enhance-drop').shadowRoot.querySelector('#go').disabled),
+            snapshot:()=>page.locator('#app input').evaluateAll(els=>els.map(el=>[el.id,el.value,el.checked]))});
+        assert.equal(ctx.pages().length,1,'no extra tab');
+        assert.deepEqual(errors,[]);
+        console.log(name,lang,'passed');
+    } finally { await ctx.close(); }
+}
+
+const flow = async ({page,ui,get,click,column,idle,snapshot,info})=>{
+    await page.evaluate(()=>window.leave());
+    await ui.waitFor({state:'detached'});
+    await page.evaluate(()=>window.backToCalc());
+    await click('toggle');
+    assert.equal(await get('limit').isChecked(),false);
+    const saved=await snapshot();
     await click('go');
-    assert.match(await get('info').innerText(),/没有可用的 BO、HB 或 IB/);
-    assert.equal(ctx.pages().length,tabs);
-    console.log('FT-only stock does not start verification');
-    await click('limit');
-    await page.locator('#defender-cruiser-quantity').fill('64');
-    await page.waitForTimeout(200);
-    await click('go'); await done();
-    const row=ui.locator('tbody tr').first();
-    assert.match(await row.innerText(),/范围/);
-    const hb=await ui.locator('tbody tr').nth(1).innerText();
-    await row.locator('[data-refine="BO"]').click(); await done();
-    assert.equal(await row.locator('td').nth(1).innerText(),'171');
-    assert.equal(await row.locator('td').nth(2).innerText(),'28');
-    assert.match(await row.innerText(),/已验证临界值/);
-    assert.equal(await ui.locator('tbody tr').nth(1).innerText(),hb);
-    assert.equal(await row.locator('[data-refine]').count(),0);
-    console.log('Focused BO refinement preserves other rows and verifies the boundary');
-    for(const [kind,pattern] of [['captcha',/人机/],['rate',/受限/],['incomplete',/不完整/],['timeout',/超时/]]) {
-        mode=kind;
-        await click('go');await done();
-        assert.match(await get('info').innerText(),pattern);
-        assert.equal(await ui.locator('td button').count(),0);
-        console.log(kind,'passed');
+    assert.deepEqual(await column(1),['BO','HB','IB']);
+    assert.deepEqual(await column(2),['3','2','1']);
+    assert.deepEqual(await column(3),['30','60','60']);
+    assert.equal(await ui.locator('tr.best td:first-child').innerText(),'BO');
+    assert.deepEqual(await snapshot(),saved);
+    for (const [index,name] of bombers.entries()) {
+        await ui.locator('td button').nth(index).click();
+        await idle();
+        assert.match(await info(),/Applied|已套用/);
+        const fleet=await page.evaluate(names=>names.map(n=>+document.getElementById('attacker-'+n+'-quantity').value),ships);
+        assert.deepEqual(fleet,ships.map(ship=>ship===name ? needs[index] : 0));
+        assert.equal(await page.locator('#battle-until-won').isChecked(),false);
     }
-    mode='ok';
-    const child=ctx.waitForEvent('page');
-    await click('go'); await (await child).close(); await done();
-    assert.match(await get('info').innerText(),/关闭/);
-    await click('go');await click('cancel');await done();
-    assert.match(await get('info').innerText(),/取消/);
+    await click('restore');
+    await get('restore').waitFor({state:'hidden'});
+    assert.deepEqual(await snapshot(),saved);
+};
+const refusal = (mode,pattern) => scenario('Apply: '+mode,'zh',async ({page,ui,get,click,idle,info,snapshot})=>{
+    const saved=await snapshot();
     await click('go');
-    await page.locator('#attacker-bombers-quantity').fill('1');
-    await done();
-    assert.match(await get('info').innerText(),/变更/);
-    await click('go'); await click('limit'); await done();
+    await page.evaluate(m=>{window.mode=m},mode);
+    await ui.locator('td button').first().click();
+    await idle();
+    assert.match(await info(),pattern);
     assert.equal(await ui.locator('td button').count(),0);
-    await click('go');await page.evaluate(()=>window.leave());
-    await page.waitForTimeout(500);
-    assert.equal(ctx.pages().length,1);
-    assert.equal(await ui.count(),0);
-    assert.deepEqual(errors,[]);
-    console.log('Cancellation, input change, toggle, navigation cleanup passed');
+    assert.ok(await get('restore').isVisible());
+    if (mode!=='survivor') return;
+    await page.evaluate(()=>{window.mode='ok'});
+    await click('restore');
+    await get('restore').waitFor({state:'hidden'});
+    assert.deepEqual(await snapshot(),saved);
+});
+
+try {
+    const runs = await Promise.allSettled([
+        scenario('Search, apply, switch and restore','en',flow),
+        scenario('Search, apply, switch and restore','zh',flow),
+        scenario('Stock limit','zh',async ({page,ui,click,column,info})=>{
+            await click('limit'); await click('go');
+            assert.deepEqual(await column(2),['3','2','1']);
+            assert.match((await column(4))[1],/兵力不足/);
+            assert.equal(await ui.locator('td button').count(),2);
+            await page.locator('#attacker-bombers-quantity').fill('2');
+            assert.match(await info(),/变更/);
+            await page.locator('#attacker-ionBombers-quantity').fill('0');
+            await page.waitForTimeout(200);
+            await click('go');
+            assert.match(await info(),/不足以清除/);
+            assert.equal(await ui.locator('td button').count()+await ui.locator('tr.best').count(),0);
+            for(const name of bombers) await page.locator('#attacker-'+name+'-quantity').fill('0');
+            await page.waitForTimeout(200);
+            await click('go');
+            assert.match(await info(),/没有可用的 BO、HB 或 IB/);
+        }),
+        scenario('Input changes and navigation cleanup','zh',async ({page,ui,click,info})=>{
+            await click('go');
+            await page.locator('#defender-cruiser-quantity').fill('64');
+            assert.match(await info(),/变更/);
+            assert.equal(await ui.locator('td button').count(),0);
+            await page.waitForTimeout(200);
+            await click('go'); await click('limit');
+            assert.equal(await ui.locator('td button').count(),0);
+            await page.locator('#defender-cruiser-quantity').fill('0');
+            await page.waitForTimeout(200);
+            await click('go');
+            assert.match(await info(),/没有需要清除/);
+            await page.evaluate(()=>window.leave());
+            await ui.waitFor({state:'detached'});
+        }),
+        refusal('survivor',/公式预估未达标/), refusal('captcha',/人机/), refusal('rate',/受限/),
+        refusal('incomplete',/不完整/), refusal('timeout',/超时/)
+    ]);
+    for (const run of runs) if (run.status==='rejected') { console.error(run.reason); process.exitCode=1; }
 } finally { await browser.close(); }
