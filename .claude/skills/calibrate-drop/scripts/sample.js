@@ -1,4 +1,4 @@
-// Usage: node sample.js <calibrate|holdout|reserve> [limit=50]
+// Usage: node sample.js <set> [limit=50]   Sets: see `sets` below.
 // One page, sequential input edits, one record per finished battle. Any site
 // refusal ends the run: do not add retries or work around a challenge.
 import {chromium} from 'playwright-core';
@@ -8,10 +8,12 @@ import {plan} from './cases.js';
 const root = new URL('../../../../',import.meta.url);
 const file = new URL('tests/fixtures/aebits-v5.jsonl',root);
 const [set,limit = '50'] = process.argv.slice(2);
-if (!['calibrate','holdout','reserve'].includes(set)) throw new Error('Choose calibrate, holdout or reserve');
+const sets = ['calibrate','holdout','reserve','capital','capitalHoldout'];
+if (!sets.includes(set)) throw new Error('Choose '+sets.join(', '));
+const cap = 360;
 const lines = existsSync(file) ? readFileSync(file,'utf8').trim().split('\n').filter(Boolean) : [];
 const done = new Set(lines.map(line => JSON.parse(line).id));
-const budget = 300-lines.length;
+const budget = cap-lines.length;
 // Interleave categories, so even a partial run covers each of them.
 const order = c => +c.id.split('-').at(-1);
 const todo = plan(set).sort((a,b) => order(a)-order(b)).filter(c => !done.has(c.id)).slice(0,Math.min(+limit,50,budget));
@@ -37,7 +39,7 @@ try {
         const expected = candidate(state,craft.map((_,i) => i === c.craft ? c.count : 0));
         let note;
         // 'unknown' also covers a displayed count above the entered one.
-        try { await simulate(document,expected,() => {}); }
+        try { await simulate(document,expected,ships,() => {}); }
         catch (e) {
             if (e.message === 'mismatch') {
                 const now = snapshot(document);
@@ -69,4 +71,4 @@ try {
     console.log('STOPPED:',error.message.split('\n')[0]);
     process.exitCode = 1;
 } finally { await browser.close(); }
-console.log(`${set}: saved ${saved}/${todo.length}; recorded ${lines.length+saved}/300`);
+console.log(`${set}: saved ${saved}/${todo.length}; recorded ${lines.length+saved}/${cap}`);

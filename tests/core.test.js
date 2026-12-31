@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {craft,classify,cost,options,targets,estimate,roundDamage} from '../src/search.js';
+import {craft,classify,cost,options,targetsOf,estimate as estimateFor,roundDamage} from '../src/search.js';
 import {load,check} from '../.claude/skills/calibrate-drop/scripts/compare.js';
+
+const targets = targetsOf('carrier');
+const estimate = (defense,power) => estimateFor(defense,power,targets);
 
 for (const name of targets) {
     test('Survivor: '+name,() => {
@@ -16,7 +19,7 @@ for (const name of targets) {
 test('Missing data, no targets and v5 costs',()=>{
     assert.equal(targets.length,13);
     assert.equal(classify({carrier:1},{carrier:NaN}),'unknown');
-    assert.equal(classify({heavyCruiser:100},{}),'empty');
+    assert.equal(classify({cruiser:0},{}),'empty');
     assert.equal(cost([20,30,40]),3500);
     assert.equal(Math.ceil(estimate([{name:'cruiser',n:1,armour:36,shield:2.2}],[5.25,17,18])[0]),12);
 });
@@ -151,6 +154,6 @@ test('CR/CA uses bombers only, while FT remains a required target',()=>{
 
 test('Every recorded AEBits battle is reproduced exactly',()=>{
     const results=load().map(check);
-    assert.ok(results.length>=240);
+    assert.ok(results.length>=360);
     assert.deepEqual(results.filter(r=>!r.verdict || !r.powerOk || r.rows.some(x=>!x.ok)).map(r=>r.id),[]);
 });

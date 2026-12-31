@@ -23,7 +23,9 @@ const ships = [
     'carrier', 'heavyCruiser', 'battleship', 'fleetCarrier', 'dreadnought', 'titan',
     'leviathan', 'deathStar'
 ];
-const targets = ships.slice(0, 13);
+// Each level clears its ship and everything listed before it. CR and CA share one.
+const levels = ships.slice(12);
+const targetsOf = level => ships.slice(0, ships.indexOf(level) + 1);
 // Base [armour, shield]. The page's own cells can be stale or may or may not
 // include the fleet bonus, depending on the order of edits. Never read those.
 const units = {
@@ -42,8 +44,9 @@ const craft = [
     {name:'ionBombers',   code:'IB', price:60, power:12, tech:{ion:10, shielding:10}}
 ];
 const cost = units => units.reduce((sum, n, i) => sum + n * craft[i].price, 0);
+// `before` holds the selected targets only.
 function classify(before, after) {
-    const active = targets.filter(name => before[name] > 0);
+    const active = Object.keys(before).filter(name => before[name] > 0);
     if (!active.length) return 'empty';
     if (active.some(name => !Number.isFinite(after[name]) || after[name] < 0)) return 'unknown';
     return active.some(name => after[name] > 0) ? 'miss' : 'clear';
@@ -94,17 +97,18 @@ function firstHit(defense, power, i, count) {
         ({name, n, left:roundDamage(Math.max(0,n-roundDamage(shots)/each))}));
 }
 
-// CR and CA are reported in tenths, so 0.05 left already reads as zero.
-const cleared = hit => hit.every(({name,left}) => !targets.includes(name)
-    || left <= (name === 'cruiser' || name === 'carrier' ? 0.05 : 0));
+// CR, CA and HC are reported in tenths, so 0.05 left already reads as zero.
+const tenths = ['cruiser', 'carrier', 'heavyCruiser'];
+const cleared = (hit, targets) => hit.every(({name,left}) => !targets.includes(name)
+    || left <= (tenths.includes(name) ? 0.05 : 0));
 
-function estimate(defense, power) {
+function estimate(defense, power, targets) {
     return power.map((p,i) => {
         let low = 0, high = 1;
-        while (!cleared(firstHit(defense,p,i,high))) { low = high; high *= 2; }
+        while (!cleared(firstHit(defense,p,i,high),targets)) { low = high; high *= 2; }
         while (high-low > 1) {
             const middle = Math.floor((low+high)/2);
-            if (cleared(firstHit(defense,p,i,middle))) high = middle;
+            if (cleared(firstHit(defense,p,i,middle),targets)) high = middle;
             else low = middle;
         }
         return high;
@@ -225,7 +229,7 @@ function problem(doc) {
         doc.defaultView.getComputedStyle(frame).visibility !== 'hidden')) throw new Error('captcha');
 }
 
-function battleData(base,limited) {
+function battleData(base,limited,targets) {
     const before = Object.fromEntries(targets.map(name => [name,+base[defendId(name)]]));
     requireState(classify(before,{}) !== 'empty','empty');
     const defense = defenderUnits.filter(name => +base[defendId(name)] > 0).map(name =>
@@ -234,10 +238,10 @@ function battleData(base,limited) {
     const power = craft.map(unit => attackPower(unit,name => +base[attackId(name)]));
     const caps = craft.map(({name}) => limited ? Math.floor(+base[attackId(name)]) : Infinity);
     requireState(caps.some(n => n >= 1),'stock');
-    return {before, caps, needs:estimate(defense,power)};
+    return {before, caps, needs:estimate(defense,power,targets)};
 }
 
-async function simulate(doc,expected,guard,attackOnly = false) {
+async function simulate(doc,expected,targets,guard,attackOnly = false) {
     const first = targets.find(name => +expected[defendId(name)] > 0);
     const result = () => cell(doc,defendId(first),2);
     let busy = false;
@@ -410,7 +414,7 @@ function mountDrop(anchor) {
             requireState(version5(document),'version');
             requireState(!loading(cell(document,attackId('fighters'),2)),'busy');
             const base = snapshot(document);
-            const data = battleData(base,limit.checked);
+            const data = battleData(base,limit.checked,targetsOf('carrier'));
             if (batch?.applied && !confirm(t('Use current fleet for a new search and replace the restore point?',
                 '以当前舰队开始新搜索并替换原还原点？'))) return;
             batch = {base, current:base, before:data.before, rows:options(data)};
@@ -431,7 +435,7 @@ function mountDrop(anchor) {
         try {
             requireState(!loading(cell(document,attackId('fighters'),2)),'busy');
             batch.applied = true;
-            const after = await simulate(document,state,() => requireState(!disposed),true);
+            const after = await simulate(document,state,targetsOf('carrier'),() => requireState(!disposed),true);
             batch.current = snapshot(document);
             requireState(classify(batch.before,after) === 'clear','failed');
             info.textContent = t('Applied · All targets cleared on first hit.','已套用 · 第一击已清除全部目标。');

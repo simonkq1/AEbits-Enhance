@@ -5,7 +5,9 @@ export const ships = [
     'carrier', 'heavyCruiser', 'battleship', 'fleetCarrier', 'dreadnought', 'titan',
     'leviathan', 'deathStar'
 ];
-export const targets = ships.slice(0, 13);
+// Each level clears its ship and everything listed before it. CR and CA share one.
+export const levels = ships.slice(12);
+export const targetsOf = level => ships.slice(0, ships.indexOf(level) + 1);
 // Base [armour, shield]. The page's own cells can be stale or may or may not
 // include the fleet bonus, depending on the order of edits. Never read those.
 export const units = {
@@ -24,8 +26,9 @@ export const craft = [
     {name:'ionBombers',   code:'IB', price:60, power:12, tech:{ion:10, shielding:10}}
 ];
 export const cost = units => units.reduce((sum, n, i) => sum + n * craft[i].price, 0);
+// `before` holds the selected targets only.
 export function classify(before, after) {
-    const active = targets.filter(name => before[name] > 0);
+    const active = Object.keys(before).filter(name => before[name] > 0);
     if (!active.length) return 'empty';
     if (active.some(name => !Number.isFinite(after[name]) || after[name] < 0)) return 'unknown';
     return active.some(name => after[name] > 0) ? 'miss' : 'clear';
@@ -76,17 +79,18 @@ export function firstHit(defense, power, i, count) {
         ({name, n, left:roundDamage(Math.max(0,n-roundDamage(shots)/each))}));
 }
 
-// CR and CA are reported in tenths, so 0.05 left already reads as zero.
-const cleared = hit => hit.every(({name,left}) => !targets.includes(name)
-    || left <= (name === 'cruiser' || name === 'carrier' ? 0.05 : 0));
+// CR, CA and HC are reported in tenths, so 0.05 left already reads as zero.
+const tenths = ['cruiser', 'carrier', 'heavyCruiser'];
+const cleared = (hit, targets) => hit.every(({name,left}) => !targets.includes(name)
+    || left <= (tenths.includes(name) ? 0.05 : 0));
 
-export function estimate(defense, power) {
+export function estimate(defense, power, targets) {
     return power.map((p,i) => {
         let low = 0, high = 1;
-        while (!cleared(firstHit(defense,p,i,high))) { low = high; high *= 2; }
+        while (!cleared(firstHit(defense,p,i,high),targets)) { low = high; high *= 2; }
         while (high-low > 1) {
             const middle = Math.floor((low+high)/2);
-            if (cleared(firstHit(defense,p,i,middle))) high = middle;
+            if (cleared(firstHit(defense,p,i,middle),targets)) high = middle;
             else low = middle;
         }
         return high;

@@ -12,7 +12,7 @@ description: 校準或驗證 Drop + 的 BO、HB、IB 出擊數量公式。當使
 ```sh
 node .claude/skills/calibrate-drop/scripts/compare.js                # 離線重播，約 10 行摘要
 node .claude/skills/calibrate-drop/scripts/compare.js --case <id>    # 單筆細節
-node .claude/skills/calibrate-drop/scripts/sample.js <calibrate|holdout|reserve> 50
+node .claude/skills/calibrate-drop/scripts/sample.js <批次> 50
 ```
 
 `compare.js` 有任何差異時以代碼 1 結束。`npm test` 也會重播全部樣本。
@@ -29,7 +29,15 @@ node .claude/skills/calibrate-drop/scripts/sample.js <calibrate|holdout|reserve>
 
 `sample.js` 遇到限流、驗證碼、版本不符、欄位被改動或逾時就會停止。已完成的樣本會保留，再次執行會接續。不要自動重試或繞過驗證，先回報使用者。
 
-現有上限為 300 筆，已用 240 筆（校準 180、保留 60），`reserve` 60 筆未使用。
+上限 360 筆已用完，追加前須取得使用者同意，再調高 `sample.js` 的 `cap`。
+
+| 批次 | 筆數 | 用途 |
+| --- | ---: | --- |
+| `calibrate` | 180 | CR、CA 及以下校準 |
+| `holdout` | 60 | CR、CA 及以下保留測試 |
+| `capital` | 60 | HC 至 DS 歸零邊界 |
+| `capitalHoldout` | 60 | 8 個目標等級的保留測試 |
+| `reserve` | 0／60 | 未使用 |
 
 ## 達標規則
 

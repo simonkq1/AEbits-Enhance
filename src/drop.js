@@ -135,7 +135,7 @@ function mountDrop(anchor) {
             requireState(version5(document),'version');
             requireState(!loading(cell(document,attackId('fighters'),2)),'busy');
             const base = snapshot(document);
-            const data = battleData(base,limit.checked);
+            const data = battleData(base,limit.checked,targetsOf('carrier'));
             if (batch?.applied && !confirm(t('Use current fleet for a new search and replace the restore point?',
                 '以当前舰队开始新搜索并替换原还原点？'))) return;
             batch = {base, current:base, before:data.before, rows:options(data)};
@@ -156,7 +156,7 @@ function mountDrop(anchor) {
         try {
             requireState(!loading(cell(document,attackId('fighters'),2)),'busy');
             batch.applied = true;
-            const after = await simulate(document,state,() => requireState(!disposed),true);
+            const after = await simulate(document,state,targetsOf('carrier'),() => requireState(!disposed),true);
             batch.current = snapshot(document);
             requireState(classify(batch.before,after) === 'clear','failed');
             info.textContent = t('Applied · All targets cleared on first hit.','已套用 · 第一击已清除全部目标。');

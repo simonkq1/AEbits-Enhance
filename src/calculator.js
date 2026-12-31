@@ -102,7 +102,7 @@ function problem(doc) {
         doc.defaultView.getComputedStyle(frame).visibility !== 'hidden')) throw new Error('captcha');
 }
 
-function battleData(base,limited) {
+function battleData(base,limited,targets) {
     const before = Object.fromEntries(targets.map(name => [name,+base[defendId(name)]]));
     requireState(classify(before,{}) !== 'empty','empty');
     const defense = defenderUnits.filter(name => +base[defendId(name)] > 0).map(name =>
@@ -111,10 +111,10 @@ function battleData(base,limited) {
     const power = craft.map(unit => attackPower(unit,name => +base[attackId(name)]));
     const caps = craft.map(({name}) => limited ? Math.floor(+base[attackId(name)]) : Infinity);
     requireState(caps.some(n => n >= 1),'stock');
-    return {before, caps, needs:estimate(defense,power)};
+    return {before, caps, needs:estimate(defense,power,targets)};
 }
 
-async function simulate(doc,expected,guard,attackOnly = false) {
+async function simulate(doc,expected,targets,guard,attackOnly = false) {
     const first = targets.find(name => +expected[defendId(name)] > 0);
     const result = () => cell(doc,defendId(first),2);
     let busy = false;

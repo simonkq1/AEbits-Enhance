@@ -1,7 +1,7 @@
 // Usage: node compare.js [--case <id>]   Offline; never contacts AEBits.
 import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
-import {craft,ships,targets,estimate,firstHit,roundDamage} from '../../../../src/search.js';
+import {craft,ships,targetsOf,estimate,firstHit,roundDamage} from '../../../../src/search.js';
 import {defenseOf,powerOf} from './cases.js';
 
 const file = new URL('../../../../tests/fixtures/aebits-v5.jsonl',import.meta.url);
@@ -22,7 +22,7 @@ export function report(hit) {
     return Object.fromEntries(hit.map(({name,n,left}) => {
         if (!ships.includes(name)) return [name,roundDamage(n*kept)];
         if (tenths.includes(name)) return [name,roundDamage(left/10)*10];
-        return [name,targets.includes(name) ? Math.ceil(left) : left];
+        return [name,ships.indexOf(name) < 11 ? Math.ceil(left) : left];
     }));
 }
 
@@ -34,7 +34,8 @@ export function check(c) {
     const power = powerOf(c);
     const powerOk = power === number(c.seen.power);
     const model = report(firstHit(defense,power,c.craft,c.count));
-    const need = estimate(defense,craft.map((_,i) => i === c.craft ? power : 20))[c.craft];
+    const targets = targetsOf(c.level ?? 'carrier');
+    const need = estimate(defense,craft.map((_,i) => i === c.craft ? power : 20),targets)[c.craft];
     const rows = Object.entries(c.def).map(([name,n]) => ({name,n,model:model[name],seen:c.seen.units[name][2],
         ok:Math.abs(model[name]-c.seen.units[name][2]) < 1e-6}));
     const cleared = rows.every(r => !targets.includes(r.name) || r.seen === 0);

@@ -1,6 +1,6 @@
 // Deterministic synthetic battles. Recorded samples keep their own inputs, so
 // changing the formula later never invalidates fixtures already collected.
-import {craft,targets,units,unitStats,attackPower,estimate} from '../../../../src/search.js';
+import {craft,ships,levels,targetsOf,units,unitStats,attackPower,estimate,firstHit,roundDamage} from '../../../../src/search.js';
 
 // The site raises [armour, shielding] to these minima when a unit is present.
 const required = {
@@ -13,6 +13,7 @@ const required = {
 const weapon = ['missiles','plasma','ion'];
 const minTech = [1,14,10];
 const bases = Object.keys(units).slice(20);
+const targets = targetsOf('carrier');
 const small = targets.filter(n => n !== 'cruiser' && n !== 'carrier');
 
 function random(seed) {
@@ -32,10 +33,10 @@ const each = c => {
     const [d] = defenseOf(c), p = powerOf(c), pierce = c.craft === 2 ? 0.5 : 0.01;
     return d.armour/(Math.max(p-d.shield,0)+pierce*Math.min(p,d.shield));
 };
-const needed = c => estimate(defenseOf(c),craft.map((_,i) => i === c.craft ? powerOf(c) : 20))[c.craft];
+const needed = c => estimate(defenseOf(c),craft.map((_,i) => i === c.craft ? powerOf(c) : 20),targetsOf(c.level ?? 'carrier'))[c.craft];
 
 export function plan(set) {
-    const r = random({calibrate:101,holdout:202,reserve:303}[set]);
+    const r = random({calibrate:101,holdout:202,reserve:303,capital:404,capitalHoldout:505}[set]);
     const int = (a,b) => a+Math.floor(r()*(b-a+1));
     const pick = list => list[int(0,list.length-1)];
     const some = (list,k) => [...list].sort(() => r()-0.5).slice(0,k);
@@ -48,6 +49,46 @@ export function plan(set) {
     const mixed = (digits,k = int(3,9)) => Object.fromEntries(
         [pick(targets),...some(Object.keys(units),k)].map(name => [name,count(digits)]));
 
+    if (set === 'capital') {
+        // One capital ship type left with a chosen fraction of its last ship.
+        for (const [k,name] of ships.slice(13).entries())
+            for (const [j,want] of [0.004,0.006,0.03,0.048,0.054,0.056,0.4].entries()) {
+                let best;
+                for (let t=0; t<1500; t++) {
+                    const c = make('edge',(k+j)%3,{[name]:int(1,4)},{level:name});
+                    const probe = count => firstHit(defenseOf(c),powerOf(c),c.craft,count)[0].left;
+                    const n = c.def[name], full = needed(c);
+                    const shots = Math.round(full*(n-want)/n);
+                    const error = Math.abs(probe(shots)-roundDamage(want))*100+Math.abs(shots/full-(n-want)/n)*n;
+                    if (shots > 0 && (!best || error < best.error)) best = {c,shots,error};
+                }
+                push(best.c,best.shots);
+            }
+        // Does the fleet bonus survive the death of the LE or DS that grants it?
+        for (let i=0; i<5; i++) {
+            const c = make('boss',i%3,{[i%2 ? 'deathStar' : 'leviathan']:1,titan:int(8,40),heavyCruiser:int(5,50)},{level:'deathStar'});
+            push(c,needed(c)-(i>>1)%2);
+        }
+        for (let i=0; i<6; i++) {
+            const c = make('fleet',i%3,Object.fromEntries(some(ships.slice(11),5).map(name => [name,int(1,60)])),{level:levels[2+i]});
+            c.def[c.level] ??= int(1,9);
+            c.dt = {armour:tech(c.def,0),shielding:tech(c.def,1)};
+            push(c,needed(c)-i%2);
+        }
+        return out;
+    }
+    if (set === 'capitalHoldout') {
+        for (let i=0; i<60; i++) {
+            const level = levels[i%8];
+            const def = Object.fromEntries([i%3 ? level : pick(targetsOf(level)),...some(Object.keys(units),int(1,7))]
+                .map(name => [name,count(pick([1,2,2.5]))]));
+            const c = make('mixed',int(0,2),def,{level});
+            if (i%5 === 0) c.mod = [['attacker','commandCenters'],['attacker','tactical'],['defender','defense']]
+                .map(([who,name]) => ({id:who+'-'+name+'-quantity',value:String(int(0,20))}));
+            push(c,needed(c)-int(0,1));
+        }
+        return out;
+    }
     if (set !== 'calibrate') {
         for (let i=0; i<60; i++) {
             const def = mixed(pick([2,3,4]));
