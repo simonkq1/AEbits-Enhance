@@ -1,5 +1,9 @@
 # AEBits Enhance
 
+![Version](https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsimonkq1%2FAEbits-Enhance%2Fmaster%2Fdist%2Faebits-enhance.user.js&search=%2F%2F%5Cs*%40version%5Cs%2B%28%5CS%2B%29&replace=%241&label=version&color=09675d)
+![Tampermonkey](https://img.shields.io/badge/userscript-Tampermonkey-333333)
+![Chrome and Firefox](https://img.shields.io/badge/browsers-Chrome%20%7C%20Firefox-2864b4)
+
 AEBits 整站使用者腳本。第一個功能 **Drop +** 在 BattleCalc v5 以本機公式計算 BO、HB、IB 三種單一艦種，找出第一擊能清除所選目標等級的最低數量與造價。目標可選 CR + CA 至 DS。可獨立使用，也可接續 Astro Empires Enhance 匯入的艦隊。
 
 ## 安裝與使用
@@ -56,3 +60,8 @@ npm run test:browser
 - `check` 會比對建置結果、檢查語法並執行 [單元測試](./tests/core.test.js)。[瀏覽器測試](./tests/browser.js) 在獨立 Chrome 使用合成頁面，攔截所有連線，不會自動向實站送出試算。
 - [校準 skill](./.claude/skills/calibrate-drop/SKILL.md) 提供實站取樣與離線比對工具。[樣本](./tests/fixtures/aebits-v5.jsonl) 會在 `npm test` 逐筆重播。只有取樣工具會連線 AEBits，且須手動執行。
 - [驗收紀錄與實站複測方式](./VERIFICATION.md) 列出已測範圍和限制。
+- Greasy Fork 腳本頁說明：[英文](./docs/greasyfork.en.md)、[簡體中文](./docs/greasyfork.zh-CN.md)。功能或介面文字改變時須一併更新，再手動貼到 Greasy Fork。
+
+## 授權
+
+本專案採用 [MIT License](./LICENSE)。
