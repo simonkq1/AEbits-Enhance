@@ -8,7 +8,25 @@ AEBits 整站使用者腳本。第一個功能 **Drop +** 在 BattleCalc v5 以�
 
 ## 安裝與使用
 
-1. 安裝 Tampermonkey 後，點選 **[直接安裝 AEBits Enhance](https://raw.githubusercontent.com/simonkq1/AEbits-Enhance/master/dist/aebits-enhance.user.js)**，依提示完成安裝。也可以手動匯入 [dist/aebits-enhance.user.js](./dist/aebits-enhance.user.js)，或把檔案全文貼進新腳本並儲存。安裝後請重新整理已開啟的 AEBits 分頁。
+### Chrome 必要設定
+
+Chrome 須另外允許 Tampermonkey 執行腳本，否則腳本即使已安裝也不會運作。依 Chrome 版本開啟其中一項：
+
+- **Chrome 138 以上：** 在 Tampermonkey 圖示按右鍵，選「管理擴充功能」（Manage Extension），開啟「允許使用者指令碼」（Allow User Scripts）。也可以從 `chrome://extensions` 點選 Tampermonkey 的「詳細資料」（Details）進入。
+- **Chrome 137 以下：** 開啟 `chrome://extensions` 右上角的「開發人員模式」（Developer mode）。
+
+設定後重新整理 AEBits 分頁。Edge 請在 `edge://extensions` 進行對應設定。這兩個開關只適用 Chrome 系瀏覽器，Firefox 沒有這項設定。詳見 [Tampermonkey 官方說明](https://www.tampermonkey.net/faq.php?q=Q209)。
+
+沒有看到 Drop + 時，依序檢查：
+
+1. 上述開關是否已開啟。若由公司或學校管理而無法變更，請洽管理員。
+2. Tampermonkey 與 AEBits Enhance 是否都已啟用。
+3. Tampermonkey 詳細資料頁的「網站存取權」（Site access）是否包含 `aebits.win`。
+4. 目前頁面是否為 BattleCalc，且設定後已重新整理。
+
+### 使用步驟
+
+1. 安裝 Tampermonkey 並完成 [Chrome 必要設定](#chrome-必要設定)後，點選 **[直接安裝 AEBits Enhance](https://raw.githubusercontent.com/simonkq1/AEbits-Enhance/master/dist/aebits-enhance.user.js)**，依提示完成安裝。也可以手動匯入 [dist/aebits-enhance.user.js](./dist/aebits-enhance.user.js)，或把檔案全文貼進新腳本並儲存。安裝後請重新整理已開啟的 AEBits 分頁。
 2. 直接開啟 [中文計算器](https://aebits.win/zh/aeBattleCalc) 或 [英文計算器](https://aebits.win/en/aeBattleCalc)，也可從同站其他工具切入。選擇遊戲版本 5，填入雙方科技、加成與守方兵力。
 3. 在攻方原有 Drop 下方展開 **Drop +**，在「目标」選擇要清除的等級，預設為 CR + CA 及以下。勾選「限制使用现有舰队」時，各機種以當下攻方輸入的完整艘數為上限，空白或零即不可用。預設關閉。
 4. 按搜尋，立即得到三種方案。計算完全在本機進行，不開分頁，也不改動頁面輸入。

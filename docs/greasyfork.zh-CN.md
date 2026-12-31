@@ -16,6 +16,22 @@
 - 一键套用方案，并可还原原来的舰队
 - 支持中文和英文页面
 
+## 安装前设置
+
+Chrome 需要另外允许 Tampermonkey 运行脚本，否则脚本即使已安装也不会生效。请根据 Chrome 版本开启其中一项：
+
+- **Chrome 138 及以上**：右键点击 Tampermonkey 图标，选择**管理扩展程序**，开启**允许运行用户脚本**。也可以在 `chrome://extensions` 点击 Tampermonkey 的**详情**进入。
+- **Chrome 137 及以下**：打开 `chrome://extensions`，开启右上角的**开发者模式**。
+
+设置后请刷新 AEBits 页面。Edge 请在 `edge://extensions` 进行对应设置。这两个开关只适用于 Chrome 系浏览器，Firefox 没有这项设置。详见 [Tampermonkey 官方说明](https://www.tampermonkey.net/faq.php?locale=zh&q=Q209)。
+
+如果没有看到 **Drop +**，请依次检查：
+
+1. 上述开关是否已开启。如果由公司或学校管理而无法更改，请联系管理员。
+2. Tampermonkey 和 AEBits Enhance 是否都已启用。
+3. Tampermonkey 详情页的**有权访问的网站**是否包含 `aebits.win`。
+4. 当前页面是否为战斗计算器，并且设置后已刷新。
+
 ## 使用方法
 
 1. 打开 [AEBits 战斗计算器](https://aebits.win/zh/aeBattleCalc)，选择**游戏版本：5**。

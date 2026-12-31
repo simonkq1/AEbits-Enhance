@@ -16,6 +16,22 @@ Adds **Drop +** to the [AEBits](https://aebits.win/en/aeBattleCalc) BattleCalc. 
 - Apply a drop in one click, then restore your original fleet
 - Works on the English and Chinese pages
 
+## Before you install
+
+Chrome must allow Tampermonkey to run scripts. Otherwise the script does nothing, even when it is installed. Turn on one setting, depending on your Chrome version:
+
+- **Chrome 138 or newer**: right-click the Tampermonkey icon, select **Manage Extension**, then turn on **Allow User Scripts**. You can also get there from `chrome://extensions` by clicking **Details** on Tampermonkey.
+- **Chrome 137 or older**: open `chrome://extensions` and turn on **Developer mode** at the top right.
+
+Then reload the AEBits page. In Edge, use the matching setting in `edge://extensions`. These switches apply only to Chrome-based browsers; Firefox does not have them. See the [Tampermonkey FAQ](https://www.tampermonkey.net/faq.php?q=Q209) for details.
+
+If **Drop +** does not appear, check that:
+
+1. The setting above is on. If your company or school manages it, ask your administrator.
+2. Tampermonkey and AEBits Enhance are both enabled.
+3. **Site access** on the Tampermonkey details page includes `aebits.win`.
+4. You are on the BattleCalc page and have reloaded it since changing the setting.
+
 ## How to use
 
 1. Open the [AEBits BattleCalc](https://aebits.win/en/aeBattleCalc) and select **Game Version: 5**.
