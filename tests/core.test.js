@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {craft,classify,cost,options,targetsOf,estimate as estimateFor,roundDamage} from '../src/search.js';
+import {craft,ships,levels,classify,cost,options,shielded,targetsOf,estimate as estimateFor,roundDamage} from '../src/search.js';
 import {load,check} from '../.claude/skills/calibrate-drop/scripts/compare.js';
 
 const targets = targetsOf('carrier');
+const none = [null,null,null];
 const estimate = (defense,power) => estimateFor(defense,power,targets);
 
 for (const name of targets) {
@@ -42,18 +43,18 @@ test('Adding one DS to the v5 LE fleet matches all three live thresholds',()=>{
 test('Full v5 roster matches the observed BO, HB and IB thresholds and costs',()=>{
     const needs=estimate(v5Defense(),[10.75,20,18]);
     assert.deepEqual(needs,[40185,20325,30447]);
-    const rows=options({needs,caps:[Infinity,Infinity,Infinity]});
+    const rows=options({needs,caps:[Infinity,Infinity,Infinity],shields:none});
     assert.deepEqual(rows.map(r=>r.cost),[401850,609750,1826820]);
     assert.deepEqual(rows.map(r=>r.best),[true,false,false]);
     assert.deepEqual(rows[1].units,[0,20325,0]);
 });
 
 test('A short stock keeps the required count but is never the best option',()=>{
-    const rows=options({needs:[10,5,1],caps:[9,5,1]});
+    const rows=options({needs:[10,5,1],caps:[9,5,1],shields:none});
     assert.deepEqual(rows.map(r=>r.short),[true,false,false]);
     assert.deepEqual(rows.map(r=>r.best),[false,false,true]);
     assert.equal(rows[0].need,10);
-    assert.ok(options({needs:[10,5,1],caps:[0,0,0]}).every(r=>r.short && !r.best));
+    assert.ok(options({needs:[10,5,1],caps:[0,0,0],shields:none}).every(r=>r.short && !r.best));
 });
 
 test('Per-hit damage rounds to hundredths with ties to even',()=>{
@@ -150,6 +151,40 @@ test('CR/CA uses bombers only, while FT remains a required target',()=>{
     assert.deepEqual(craft.map(c=>c.price),[10,30,60]);
     assert.equal(classify({fighters:3,cruiser:1,carrier:1},{fighters:1,cruiser:0,carrier:0}),'miss');
     assert.deepEqual(estimate([{name:'carrier',n:1,armour:90,shield:30}],[10,20,18]),[851,426,10]);
+});
+
+test('Eight cumulative target levels run from CR + CA to DS',()=>{
+    assert.deepEqual(levels,['carrier','heavyCruiser','battleship','fleetCarrier','dreadnought','titan','leviathan','deathStar']);
+    assert.deepEqual(levels.map(level=>targetsOf(level).length),[13,14,15,16,17,18,19,20]);
+    assert.deepEqual(targetsOf('deathStar'),ships);
+});
+
+test('Ships above the selected level absorb fire but need not die',()=>{
+    const fleet=[{name:'cruiser',n:10,armour:72,shield:6},{name:'heavyCruiser',n:50,armour:144,shield:12}];
+    const [low,high]=['carrier','heavyCruiser'].map(level=>estimateFor(fleet,[10.75,20,18],targetsOf(level)));
+    assert.ok(low.every((n,i)=>n<high[i]));
+    // HC shows tenths, so 0.05 left is clear. Heavier ships show hundredths.
+    const one=name=>estimateFor([{name,n:1,armour:144,shield:0}],[10,20,18],targetsOf('deathStar'))[0];
+    assert.equal(one('heavyCruiser'),14);
+    assert.equal(one('battleship'),15);
+});
+
+test('A target shield above the attack power flags BO and HB, never IB',()=>{
+    const ship=(name,shield,n=1)=>({name,n,armour:100,shield});
+    const level=targetsOf('battleship');
+    assert.deepEqual(shielded([ship('heavyCruiser',12)],[12,12.01,11],level),none);
+    assert.deepEqual(shielded([ship('heavyCruiser',12),ship('battleship',36)],[10,40,18],level),
+        [{name:'battleship',shield:36,power:10},null,null]);
+    // Out of range, absent, base defenses and binary noise do not count.
+    assert.deepEqual(shielded([ship('titan',90),ship('battleship',36,0),ship('photonTurrets',90),
+        ship('cruiser',2*1.15)],[2.3,2.3,1],level),none);
+});
+
+test('A shielded option is never the lowest cost, but IB still can be',()=>{
+    const shield={name:'titan',shield:90,power:10};
+    const pick=caps=>options({needs:[10,5,40],caps,shields:[shield,shield,null]});
+    assert.deepEqual(pick([Infinity,Infinity,Infinity]).map(r=>r.best),[false,false,true]);
+    assert.ok(pick([99,99,39]).every(r=>!r.best));
 });
 
 test('Every recorded AEBits battle is reproduced exactly',()=>{

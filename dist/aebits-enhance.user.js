@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         AEBits Enhance
 // @namespace    simonkq1.aebits
-// @version      0.2.0
-// @description  AEBits 增强工具，计算 BO、HB、IB 单一舰种清除 CR、CA 及以下舰种的方案。
-// @description:en Calculate single-unit BO, HB or IB drops through Cruiser and Carrier.
+// @version      0.3.0
+// @description  AEBits 增强工具，计算 BO、HB、IB 单一舰种清除 CR、CA 至 DS 各等级目标的方案。
+// @description:en Calculate single-unit BO, HB or IB drops for targets from Cruiser and Carrier up to Death Star.
 // @author       simonkq1
 // @downloadURL  https://raw.githubusercontent.com/simonkq1/AEbits-Enhance/master/dist/aebits-enhance.user.js
 // @updateURL    https://raw.githubusercontent.com/simonkq1/AEbits-Enhance/master/dist/aebits-enhance.user.js
@@ -39,9 +39,9 @@ const units = {
 };
 // Drop + attackers are independent of the full defending fleet and restore data.
 const craft = [
-    {name:'bombers',      code:'BO', price:10, power:5,  tech:{missiles:1}},
-    {name:'heavyBombers', code:'HB', price:30, power:10, tech:{plasma:14}},
-    {name:'ionBombers',   code:'IB', price:60, power:12, tech:{ion:10, shielding:10}}
+    {name:'bombers',      code:'BO', price:10, power:5,  pierce:0.01, tech:{missiles:1}},
+    {name:'heavyBombers', code:'HB', price:30, power:10, pierce:0.01, tech:{plasma:14}},
+    {name:'ionBombers',   code:'IB', price:60, power:12, pierce:0.50, tech:{ion:10, shielding:10}}
 ];
 const cost = units => units.reduce((sum, n, i) => sum + n * craft[i].price, 0);
 // `before` holds the selected targets only.
@@ -79,7 +79,7 @@ function firstHit(defense, power, i, count) {
     const present = defense.filter(d => d.n > 0);
     const has = name => present.some(d => d.name === name);
     const bonus = has('deathStar') ? 1.10 : has('leviathan') ? 1.05 : 1;
-    const pierce = craft[i].code === 'IB' ? 0.50 : 0.01;
+    const {pierce} = craft[i];
     const groups = present.map(({name,n,armour,shield}) => {
         const raw = Math.max(power-shield,0) + pierce*Math.min(power,shield);
         const each = roundDamage(armour * (ships.includes(name) ? bonus : 1)) / roundDamage(raw);
@@ -115,14 +115,25 @@ function estimate(defense, power, targets) {
     });
 }
 
-// One single-unit option per craft. A short stock still shows what is needed.
-function options({needs,caps}) {
+// The strongest target shield above the attack power. Ion weapons pierce half
+// of any shield, so IB is exempt.
+function shielded(defense, power, targets) {
+    return power.map((p,i) => craft[i].pierce >= 0.5 ? null : defense
+        .filter(d => targets.includes(d.name) && d.n > 0 && roundDamage(d.shield) > p)
+        .map(d => ({name:d.name, shield:roundDamage(d.shield), power:p}))
+        .sort((a,b) => b.shield-a.shield)[0] ?? null);
+}
+
+// One single-unit option per craft. A short stock still shows what is needed,
+// and a shielded option stays usable; neither counts as the lowest cost.
+function options({needs,caps,shields}) {
     const rows = needs.map((need,i) => {
         const units = craft.map((_,j) => i === j ? need : 0);
-        return {units, need, cost:cost(units), short:need > caps[i]};
+        return {units, need, cost:cost(units), short:need > caps[i], shield:shields[i]};
     });
-    const best = Math.min(...rows.filter(row => !row.short).map(row => row.cost));
-    return rows.map(row => ({...row, best:!row.short && row.cost === best}));
+    const usable = row => !row.short && !row.shield;
+    const best = Math.min(...rows.filter(usable).map(row => row.cost));
+    return rows.map(row => ({...row, best:usable(row) && row.cost === best}));
 }
 
 const defenses = ['barracks','laserTurrets','missileTurrets','plasmaTurrets','ionTurrets',
@@ -238,7 +249,7 @@ function battleData(base,limited,targets) {
     const power = craft.map(unit => attackPower(unit,name => +base[attackId(name)]));
     const caps = craft.map(({name}) => limited ? Math.floor(+base[attackId(name)]) : Infinity);
     requireState(caps.some(n => n >= 1),'stock');
-    return {before, caps, needs:estimate(defense,power,targets)};
+    return {before, caps, needs:estimate(defense,power,targets), shields:shielded(defense,power,targets)};
 }
 
 async function simulate(doc,expected,targets,guard,attackOnly = false) {
@@ -295,6 +306,9 @@ const messages = {
     stale:['Report not refreshed. Check the calculator.','战报未更新，请检查计算器。']
 };
 
+const codes = {cruiser:'CR', carrier:'CA', heavyCruiser:'HC', battleship:'BS', fleetCarrier:'FC',
+    dreadnought:'DN', titan:'TI', leviathan:'LE', deathStar:'DS'};
+
 function nativeDrop(doc) {
     return [...doc.querySelectorAll('button')].find(button => button.textContent.trim() === 'Drop'
         || button.querySelector('[data-icon="jet-fighter"]') && /投放/.test(button.textContent));
@@ -314,23 +328,26 @@ function mountDrop(anchor) {
         button{cursor:pointer;color:#e3f2ff;background:#234561;border:1px solid #487195;border-radius:6px;
             font:inherit;font-weight:600;padding:5px 11px;white-space:nowrap}
         button:hover:enabled{background:#346188} button:disabled{opacity:.5;cursor:default}
-        button:focus-visible,input:focus-visible{outline:2px solid #ffc068;outline-offset:3px}
+        button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #ffc068;outline-offset:3px}
         #toggle{background:#132f4a;border-color:#407399}
         #toggle b{color:#6ee4d1;margin-right:8px}
         section{background:#102337;border-radius:8px;border:1px solid #33526e;padding:12px;margin-top:6px}
         .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
         #go{background:#76e1c6;color:#072a31;border-color:#76e1c6}
-        #go:hover{background:#a1f4e0} input{accent-color:#76e1c6;vertical-align:middle}
-        label{margin-right:auto;cursor:pointer} #info{color:#bed4e8;margin:9px 0;overflow-wrap:anywhere}
+        #go:hover{background:#a1f4e0} select{color:#e3f2ff;background:#234561;border:1px solid #487195;
+            border-radius:6px;font:inherit;padding:4px 6px} input{accent-color:#76e1c6;vertical-align:middle}
+        label{cursor:pointer} label:last-of-type{margin-right:auto} #info{color:#bed4e8;margin:9px 0;overflow-wrap:anywhere}
         #results{overflow:auto} table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
         td,th{padding:6px 5px;border-top:1px solid #29435e;text-align:right}
         td:first-child,th:first-child{text-align:left} th{color:#aac3dc;font-weight:500}
         .best{color:#74eed5;background:#123b41} td button{padding:3px 7px;margin:2px}
-        small{color:#a3bed7;display:block;margin-top:8px}
+        small{color:#a3bed7;display:block;margin-top:8px} .warn{color:#ffb86b} td small{color:inherit;margin:0}
     </style>
-    <button type="button" id="toggle" aria-expanded="false"><b>Drop +</b> CR + CA ${t('and below','（含以下）')}</button>
+    <button type="button" id="toggle" aria-expanded="false"><b>Drop +</b></button>
     <section hidden>
         <div class="row">
+            <label>${t('Targets','目标')} <select id="level">${levels.map(name => `<option value="${name}">${
+                name === 'carrier' ? 'CR + CA' : codes[name]} ${t('and below','及以下')}</option>`).join('')}</select></label>
             <label><input id="limit" type="checkbox"> ${t('Limit to current fleet','限制使用现有舰队')}</label>
             <button type="button" id="go">${t('Search','搜索')}</button>
             <button type="button" id="restore" hidden>${t('Restore fleet','还原搜索前舰队')}</button>
@@ -340,7 +357,7 @@ function mountDrop(anchor) {
         <small>${t('First hit only · Calculated locally. Apply checks the result on this page.','仅限第一击 · 本机计算，套用时会在本页核对战果。')}</small>
     </section>`;
     const $ = selector => root.querySelector(selector);
-    const toggle = $('#toggle'), panel = $('section'), limit = $('#limit');
+    const toggle = $('#toggle'), panel = $('section'), limit = $('#limit'), level = $('#level');
     const go = $('#go'), restore = $('#restore'), info = $('#info');
     const results = $('#results');
     const toolbar = anchor.parentElement.parentElement;
@@ -356,7 +373,7 @@ function mountDrop(anchor) {
         go.disabled = applying;
         restore.hidden = !batch?.applied;
         restore.disabled = applying;
-        limit.disabled = applying;
+        limit.disabled = level.disabled = applying;
     }
     function invalidate(code) {
         if (batch) batch.invalid = true;
@@ -376,8 +393,16 @@ function mountDrop(anchor) {
         batch.rows.forEach((row,i) => {
             const tr = body.insertRow();
             for (const text of [craft[i].code,format(row.need),format(row.cost),
-                row.short ? t('Not enough ships','兵力不足') : row.best ? t('Lowest estimated cost','预估最低价')
+                row.short ? t('Not enough ships','兵力不足') : row.shield ? t('Not recommended','不推荐')
+                    : row.best ? t('Lowest estimated cost','预估最低价')
                     : t('Estimated clear','预估可清除')]) tr.insertCell().textContent = text;
+            if (row.shield) {
+                const {name,shield,power} = row.shield;
+                const reason = document.createElement('small');
+                reason.textContent = codes[name] + t(' shield ',' 护盾 ') + shield + ' > ' + t('power ','攻击力 ') + power;
+                tr.cells[3].className = 'warn';
+                tr.cells[3].append(reason);
+            }
             const action = tr.insertCell();
             if (row.best) tr.className = 'best';
             if (row.short) return;
@@ -396,7 +421,7 @@ function mountDrop(anchor) {
             if (!version5(document) || !sameState(batch.current,snapshot(document))) invalidate('changed');
         } catch { invalidate('layout'); }
     }
-    limit.onchange = () => invalidate('changed');
+    limit.onchange = level.onchange = () => invalidate('changed');
     // Invalidate synchronously when a user edits, even if the value changes back before the next poll.
     const onEdit = event => {
         if (!applying && batch && !batch.invalid && event.target.matches?.('input[id]') &&
@@ -414,10 +439,11 @@ function mountDrop(anchor) {
             requireState(version5(document),'version');
             requireState(!loading(cell(document,attackId('fighters'),2)),'busy');
             const base = snapshot(document);
-            const data = battleData(base,limit.checked,targetsOf('carrier'));
+            const targets = targetsOf(level.value);
+            const data = battleData(base,limit.checked,targets);
             if (batch?.applied && !confirm(t('Use current fleet for a new search and replace the restore point?',
                 '以当前舰队开始新搜索并替换原还原点？'))) return;
-            batch = {base, current:base, before:data.before, rows:options(data)};
+            batch = {base, targets, current:base, before:data.before, rows:options(data)};
             buttons();
             render();
             info.textContent = batch.rows.some(row => !row.short) ? t('Calculated locally.','本机计算完成。') : msg('short');
@@ -435,7 +461,7 @@ function mountDrop(anchor) {
         try {
             requireState(!loading(cell(document,attackId('fighters'),2)),'busy');
             batch.applied = true;
-            const after = await simulate(document,state,targetsOf('carrier'),() => requireState(!disposed),true);
+            const after = await simulate(document,state,batch.targets,() => requireState(!disposed),true);
             batch.current = snapshot(document);
             requireState(classify(batch.before,after) === 'clear','failed');
             info.textContent = t('Applied · All targets cleared on first hit.','已套用 · 第一击已清除全部目标。');

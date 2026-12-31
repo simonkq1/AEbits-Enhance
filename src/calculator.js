@@ -111,7 +111,7 @@ function battleData(base,limited,targets) {
     const power = craft.map(unit => attackPower(unit,name => +base[attackId(name)]));
     const caps = craft.map(({name}) => limited ? Math.floor(+base[attackId(name)]) : Infinity);
     requireState(caps.some(n => n >= 1),'stock');
-    return {before, caps, needs:estimate(defense,power,targets)};
+    return {before, caps, needs:estimate(defense,power,targets), shields:shielded(defense,power,targets)};
 }
 
 async function simulate(doc,expected,targets,guard,attackOnly = false) {

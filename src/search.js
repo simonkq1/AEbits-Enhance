@@ -21,9 +21,9 @@ export const units = {
 };
 // Drop + attackers are independent of the full defending fleet and restore data.
 export const craft = [
-    {name:'bombers',      code:'BO', price:10, power:5,  tech:{missiles:1}},
-    {name:'heavyBombers', code:'HB', price:30, power:10, tech:{plasma:14}},
-    {name:'ionBombers',   code:'IB', price:60, power:12, tech:{ion:10, shielding:10}}
+    {name:'bombers',      code:'BO', price:10, power:5,  pierce:0.01, tech:{missiles:1}},
+    {name:'heavyBombers', code:'HB', price:30, power:10, pierce:0.01, tech:{plasma:14}},
+    {name:'ionBombers',   code:'IB', price:60, power:12, pierce:0.50, tech:{ion:10, shielding:10}}
 ];
 export const cost = units => units.reduce((sum, n, i) => sum + n * craft[i].price, 0);
 // `before` holds the selected targets only.
@@ -61,7 +61,7 @@ export function firstHit(defense, power, i, count) {
     const present = defense.filter(d => d.n > 0);
     const has = name => present.some(d => d.name === name);
     const bonus = has('deathStar') ? 1.10 : has('leviathan') ? 1.05 : 1;
-    const pierce = craft[i].code === 'IB' ? 0.50 : 0.01;
+    const {pierce} = craft[i];
     const groups = present.map(({name,n,armour,shield}) => {
         const raw = Math.max(power-shield,0) + pierce*Math.min(power,shield);
         const each = roundDamage(armour * (ships.includes(name) ? bonus : 1)) / roundDamage(raw);
@@ -97,12 +97,23 @@ export function estimate(defense, power, targets) {
     });
 }
 
-// One single-unit option per craft. A short stock still shows what is needed.
-export function options({needs,caps}) {
+// The strongest target shield above the attack power. Ion weapons pierce half
+// of any shield, so IB is exempt.
+export function shielded(defense, power, targets) {
+    return power.map((p,i) => craft[i].pierce >= 0.5 ? null : defense
+        .filter(d => targets.includes(d.name) && d.n > 0 && roundDamage(d.shield) > p)
+        .map(d => ({name:d.name, shield:roundDamage(d.shield), power:p}))
+        .sort((a,b) => b.shield-a.shield)[0] ?? null);
+}
+
+// One single-unit option per craft. A short stock still shows what is needed,
+// and a shielded option stays usable; neither counts as the lowest cost.
+export function options({needs,caps,shields}) {
     const rows = needs.map((need,i) => {
         const units = craft.map((_,j) => i === j ? need : 0);
-        return {units, need, cost:cost(units), short:need > caps[i]};
+        return {units, need, cost:cost(units), short:need > caps[i], shield:shields[i]};
     });
-    const best = Math.min(...rows.filter(row => !row.short).map(row => row.cost));
-    return rows.map(row => ({...row, best:!row.short && row.cost === best}));
+    const usable = row => !row.short && !row.shield;
+    const best = Math.min(...rows.filter(usable).map(row => row.cost));
+    return rows.map(row => ({...row, best:usable(row) && row.cost === best}));
 }

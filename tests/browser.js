@@ -10,6 +10,7 @@ const bombers = ['bombers','heavyBombers','ionBombers'];
 // 1 CR at armour and shielding 20 (48/4) against technology, command and
 // tactical 20: power 22, 44 and 52.8 need 3 BO, 2 HB or 1 IB.
 const needs = [3,2,1];
+// Adding 1 HC (96/8) as a target takes 9.11, 3.71 and 2.81 shots, so 10, 4 and 3.
 function fixture(lang) {
     const input = (id,v='0') => `<input id="${id}" type="number" value="${v}">`;
     const values = {'attacker-fighters-quantity':500,'attacker-bombers-quantity':500,
@@ -46,6 +47,8 @@ function fixture(lang) {
                     app.insertAdjacentHTML('beforeend','<div role="alert">'+(mode==='rate'?'429':'captcha')+'</div>');
                     return;
                 }
+                const hc=document.getElementById('defender-heavyCruiser-quantity');
+                hc.closest('tr').cells[2].innerHTML='<span>'+(mode==='hc'?'0':hc.value)+'</span>';
                 const clear=${JSON.stringify(bombers)}.some((n,i)=>
                     +document.getElementById('attacker-'+n+'-quantity').value>=${JSON.stringify(needs)}[i]);
                 td.innerHTML='<span>'+(mode==='incomplete'?'?':clear && mode!=='survivor'?'0':'0.1')+'<span title="Lost">(-1)</span></span>';
@@ -158,6 +161,40 @@ try {
             assert.match(await info(),/没有需要清除/);
             await page.evaluate(()=>window.leave());
             await ui.waitFor({state:'detached'});
+        }),
+        scenario('Target level and shield warning','zh',async ({page,ui,get,click,info,column,idle})=>{
+            assert.equal(await get('level').locator('option').count(),8);
+            assert.equal(await get('level').inputValue(),'carrier');
+            await page.locator('#defender-heavyCruiser-quantity').fill('1');
+            await page.waitForTimeout(200);
+            // HC is out of range: it survives, yet the CR + CA drop succeeds.
+            await click('go');
+            assert.equal(await ui.locator('.warn').count(),0);
+            await ui.locator('td button').first().click(); await idle();
+            assert.match(await info(),/已套用/);
+            await click('restore'); await get('restore').waitFor({state:'hidden'});
+            await click('go');
+            await get('level').selectOption('heavyCruiser');
+            assert.match(await info(),/变更/);
+            assert.equal(await ui.locator('td button').count(),0);
+            await click('go');
+            assert.deepEqual(await column(2),['10','4','3']);
+            await page.waitForTimeout(200); // The fixture also reacts to the menu's event.
+            await ui.locator('td button').first().click(); await idle();
+            assert.match(await info(),/公式预估未达标/);
+            await click('restore'); await get('restore').waitFor({state:'hidden'});
+            // Missiles 1 without modifiers: power 5.25 against HC shield 8.
+            for (const [k,v] of [['missiles','1'],['commandCenters','0'],['tactical','0']])
+                await page.locator('#attacker-'+k+'-quantity').fill(v);
+            await page.evaluate(()=>{window.mode='hc'});
+            await page.locator('#defender-heavyCruiser-quantity').fill('2');
+            await page.waitForTimeout(200);
+            await click('go');
+            assert.match((await column(4))[0],/不推荐HC 护盾 8 > 攻击力 5.25/);
+            assert.equal(await ui.locator('.warn').count(),1);
+            assert.notEqual(await ui.locator('tr.best td:first-child').innerText(),'BO');
+            await ui.locator('td button').first().click(); await idle();
+            assert.match(await info(),/已套用/);
         }),
         refusal('survivor',/公式预估未达标/), refusal('captcha',/人机/), refusal('rate',/受限/),
         refusal('incomplete',/不完整/), refusal('timeout',/超时/)
