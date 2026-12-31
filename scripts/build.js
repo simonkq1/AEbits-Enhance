@@ -8,10 +8,11 @@ const file = 'dist/aebits-enhance.user.js';
 const userscriptUrl = 'https://raw.githubusercontent.com/simonkq1/AEbits-Enhance/master/' + file;
 const output = `// ==UserScript==
 // @name         AEBits Enhance
+// @name:en      AEBits Enhance
 // @namespace    simonkq1.aebits
 // @version      ${version}
-// @description  Calculate single-unit BO, HB or IB drops for targets from Cruiser and Carrier up to Death Star.
-// @description:zh-CN AEBits 增强工具，计算 BO、HB、IB 单一舰种清除 CR、CA 至 DS 各等级目标的方案。
+// @description AEBits 增强工具，计算 BO、HB、IB 单一舰种清除 CR、CA 至 DS 各等级目标的方案。
+// @description:en  Calculate single-unit BO, HB or IB drops for targets from Cruiser and Carrier up to Death Star.
 // @author       simonkq1
 // @license      MIT
 // @downloadURL  ${userscriptUrl}
